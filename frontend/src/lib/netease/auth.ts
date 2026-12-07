@@ -1,10 +1,5 @@
-import {
-    cookieNamesFromPayload,
-    extractMusicUFromPayload,
-    isNeteaseLoggedIn,
-    setCookiesFromApi,
-} from "@/lib/netease/auth-cookie"
-import { NETEASE_PATHS, neteaseLoginRequest } from "@/lib/netease/client"
+import { setCookiesFromApi } from "@/lib/netease/auth-cookie"
+import { NETEASE_PATHS, neteaseRequest } from "@/lib/netease/client"
 import { qrTextToDataUrl } from "@/lib/qr-data-url"
 
 type QrKeyData = {
@@ -35,7 +30,7 @@ type QrSession = {
 }
 
 async function fetchQrKey(): Promise<string> {
-    const data = await neteaseLoginRequest<QrKeyData>({
+    const data = await neteaseRequest<QrKeyData>({
         path: NETEASE_PATHS.loginQrKey,
         params: { timestamp: Date.now() },
     })
@@ -61,7 +56,7 @@ function resolveQrImage(qrimg: string, qrurl: string): string {
 
 async function createQrSession(): Promise<QrSession> {
     const key = await fetchQrKey()
-    const data = await neteaseLoginRequest<QrCreateData>({
+    const data = await neteaseRequest<QrCreateData>({
         path: NETEASE_PATHS.loginQrCreate,
         params: {
             key,
@@ -78,7 +73,7 @@ async function createQrSession(): Promise<QrSession> {
 }
 
 async function checkQrLogin(key: string): Promise<QrCheckData> {
-    return neteaseLoginRequest<QrCheckData>({
+    return neteaseRequest<QrCheckData>({
         path: NETEASE_PATHS.loginQrCheck,
         params: {
             key,
@@ -91,29 +86,9 @@ async function checkQrLogin(key: string): Promise<QrCheckData> {
 async function pollQrLogin(key: string): Promise<number> {
     const data = await checkQrLogin(key)
     const code = data.code ?? 0
-    if (code !== 803) {
-        return code
-    }
-
     const cookie = data.cookie ?? data.data?.cookie
-    if (cookie) {
+    if (code === 803 && cookie) {
         setCookiesFromApi(cookie)
-    }
-    // 803 只代表手机端确认了授权。上游把 cookie 放在哪一层完全不统一，
-    // 常见字段没命中时再全量扫一遍
-    if (!isNeteaseLoggedIn()) {
-        const fallback = extractMusicUFromPayload(data)
-        if (fallback) {
-            setCookiesFromApi(fallback)
-        }
-    }
-    if (!isNeteaseLoggedIn()) {
-        const names = cookieNamesFromPayload(data)
-        throw new Error(
-            names.length > 0
-                ? `扫码已确认，但接口只回了 ${names.join("、")}，没有 MUSIC_U。请改用「Cookie」方式粘贴登录`
-                : "扫码已确认，但接口没有返回任何 cookie。请改用「Cookie」方式粘贴登录，或在设置里换一个支持扫码登录的 API 源",
-        )
     }
     return code
 }

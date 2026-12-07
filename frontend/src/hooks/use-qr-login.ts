@@ -72,16 +72,9 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
                     timerRef.current = window.setTimeout(() => {
                         void tick()
                     }, QR_POLL_MS)
-                } catch (error) {
+                } catch {
                     stopPolling()
-                    // 803 但没拿到凭证时 pollQrLogin 会抛明确原因，原样展示
-                    setQrState({
-                        kind: "error",
-                        message:
-                            error instanceof Error && error.message.trim()
-                                ? error.message
-                                : "登录检查失败，请重试",
-                    })
+                    setQrState({ kind: "error", message: "登录检查失败，请重试" })
                 }
             }
 

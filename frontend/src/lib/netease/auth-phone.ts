@@ -1,11 +1,6 @@
 
-import {
-    cookieNamesFromPayload,
-    extractMusicUFromPayload,
-    isNeteaseLoggedIn,
-    setCookiesFromApi,
-} from "@/lib/netease/auth-cookie"
-import { NETEASE_PATHS, neteaseLoginRequest } from "@/lib/netease/client"
+import { setCookiesFromApi } from "@/lib/netease/auth-cookie"
+import { NETEASE_PATHS, neteaseRequest } from "@/lib/netease/client"
 
 type CaptchaSentData = {
     code?: number
@@ -18,11 +13,10 @@ type CellphoneLoginData = {
     msg?: string
     cookie?: string
     token?: string
-    data?: { cookie?: string }
 }
 
 async function sendCaptcha(phone: string, ctcode = "86"): Promise<void> {
-    const data = await neteaseLoginRequest<CaptchaSentData>({
+    const data = await neteaseRequest<CaptchaSentData>({
         path: NETEASE_PATHS.captchaSent,
         params: {
             phone: phone.trim(),
@@ -40,7 +34,7 @@ async function loginWithCellphone(input: {
     captcha: string
     ctcode?: string
 }): Promise<void> {
-    const data = await neteaseLoginRequest<CellphoneLoginData>({
+    const data = await neteaseRequest<CellphoneLoginData>({
         path: NETEASE_PATHS.loginCellphone,
         params: {
             phone: input.phone.trim(),
@@ -55,25 +49,14 @@ async function loginWithCellphone(input: {
         throw new Error(data.message ?? data.msg ?? "登录失败")
     }
 
-    // 手机号登录同样只认 MUSIC_U：上游不回 cookie 时若继续返回，
-    // 上层会提示「登录成功」但会话仍是游客
-    const cookie = data.cookie ?? data.data?.cookie
-    if (cookie) {
-        setCookiesFromApi(cookie)
+    if (data.cookie) {
+        setCookiesFromApi(data.cookie)
+        return
     }
-    if (!isNeteaseLoggedIn()) {
-        const fallback = extractMusicUFromPayload(data)
-        if (fallback) {
-            setCookiesFromApi(fallback)
-        }
-    }
-    if (!isNeteaseLoggedIn()) {
-        const names = cookieNamesFromPayload(data)
-        throw new Error(
-            names.length > 0
-                ? `登录接口只回了 ${names.join("、")}，没有 MUSIC_U，请改用「Cookie」方式粘贴登录`
-                : "登录接口没有返回 cookie，请检查当前 API 源或改用「Cookie」方式登录",
-        )
+
+    // 部分实现把 cookie 放在其它字段；无 cookie 则依赖 credentials
+    if (!data.token) {
+        // 允许仅靠 set-cookie；前端仍以 MUSIC_U 为准
     }
 }
 
