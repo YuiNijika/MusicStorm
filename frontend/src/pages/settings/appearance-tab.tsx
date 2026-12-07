@@ -5,6 +5,15 @@ import { useTheme } from "@/components/app/theme-provider"
 import type { TitleBarStyle } from "@/components/app/title-bar"
 import { useLibraryLayout } from "@/hooks/use-library-layout"
 import {
+    DESKTOP_WIDGET_EVENT,
+    DESKTOP_WIDGET_FONT_SCALES,
+    DESKTOP_WIDGET_THEMES,
+    readDesktopWidgetPrefs,
+    setDesktopWidgetPrefs,
+    type DesktopWidgetPrefs,
+    type WidgetTheme,
+} from "@/lib/app/desktop-widget-prefs"
+import {
     SIDEBAR_STYLE_EVENT,
     readSidebarStyle,
     setSidebarStyle,
@@ -72,6 +81,20 @@ import {
 } from "@/pages/settings/settings-ui"
 import { cn } from "@/lib/utils"
 
+const WIDGET_THEME_LABELS: Record<WidgetTheme, string> = {
+    glass: "玻璃黑",
+    light: "磨砂白",
+    ink: "纯黑",
+    aurora: "极光",
+}
+
+const WIDGET_FONT_LABELS: Record<number, string> = {
+    0.85: "小",
+    1: "标准",
+    1.15: "大",
+    1.3: "特大",
+}
+
 function AppearanceTab({
     titleBarStyle,
     onTitleBarStyleChange,
@@ -97,6 +120,9 @@ function AppearanceTab({
         setBackgroundBlur,
         setBingWallpaper,
     } = useTheme()
+    const [widgetPrefs, setWidgetPrefs] = useState<DesktopWidgetPrefs>(() =>
+        readDesktopWidgetPrefs(),
+    )
     const [layout, setLayout] = useState<FullPlayerLayout>(() =>
         getFullPlayerLayout(),
     )
@@ -137,6 +163,16 @@ function AppearanceTab({
     ].slice(0, RECENT_LIMIT)
 
     // 毛玻璃由性能模式联动控制：开启时强制关闭、关闭时恢复记忆状态
+    useEffect(() => {
+        const sync = () => setWidgetPrefs(readDesktopWidgetPrefs())
+        window.addEventListener(DESKTOP_WIDGET_EVENT, sync)
+        window.addEventListener("storage", sync)
+        return () => {
+            window.removeEventListener(DESKTOP_WIDGET_EVENT, sync)
+            window.removeEventListener("storage", sync)
+        }
+    }, [])
+
     useEffect(() => {
         function onPerformance() {
             setPerformanceModeState(getPerformanceMode())
@@ -350,6 +386,75 @@ function AppearanceTab({
                         step={Math.round(LYRICS_SCALE_STEP * 100)}
                         value={Math.round(chrome.lyricsScale * 100)}
                         onChange={handleLyricsScalePercent}
+                    />
+                </SettingsGroup>
+
+                <SettingsGroup
+                    className="lg:col-span-2"
+                    title="桌面歌词与迷你播放器"
+                    description="独立小窗的配色、字号与对齐，改完立即生效"
+                >
+                    <ChoiceRow label="样式预设">
+                        {DESKTOP_WIDGET_THEMES.map((item) => (
+                            <ChoiceChip
+                                key={item}
+                                active={widgetPrefs.theme === item}
+                                onClick={() =>
+                                    setWidgetPrefs(
+                                        setDesktopWidgetPrefs({ theme: item }),
+                                    )
+                                }
+                                label={WIDGET_THEME_LABELS[item]}
+                            />
+                        ))}
+                    </ChoiceRow>
+                    <ChoiceRow label="歌词对齐">
+                        <ChoiceChip
+                            active={widgetPrefs.align === "center"}
+                            onClick={() =>
+                                setWidgetPrefs(
+                                    setDesktopWidgetPrefs({ align: "center" }),
+                                )
+                            }
+                            label="居中"
+                        />
+                        <ChoiceChip
+                            active={widgetPrefs.align === "left"}
+                            onClick={() =>
+                                setWidgetPrefs(
+                                    setDesktopWidgetPrefs({ align: "left" }),
+                                )
+                            }
+                            label="左对齐"
+                        />
+                    </ChoiceRow>
+                    <ChoiceRow label="歌词字号">
+                        {DESKTOP_WIDGET_FONT_SCALES.map((scale) => (
+                            <ChoiceChip
+                                key={scale}
+                                active={widgetPrefs.fontScale === scale}
+                                onClick={() =>
+                                    setWidgetPrefs(
+                                        setDesktopWidgetPrefs({
+                                            fontScale: scale,
+                                        }),
+                                    )
+                                }
+                                label={WIDGET_FONT_LABELS[scale] ?? String(scale)}
+                            />
+                        ))}
+                    </ChoiceRow>
+                    <SwitchRow
+                        title="显示译文"
+                        description="关闭后只显示原文歌词"
+                        checked={widgetPrefs.showTranslation}
+                        onCheckedChange={(checked: boolean) =>
+                            setWidgetPrefs(
+                                setDesktopWidgetPrefs({
+                                    showTranslation: checked,
+                                }),
+                            )
+                        }
                     />
                 </SettingsGroup>
 

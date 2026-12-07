@@ -841,7 +841,7 @@ function LocalPage() {
     return (
         <div ref={gridRef} className="space-y-7 pb-4">
             <PageTitle
-                title="资料库"
+                title="本地音乐"
                 subtitle={lib.subtitle}
                 trailing={
                     <>

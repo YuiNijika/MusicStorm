@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react"
 
 import { SearchResultsSkeleton } from "@/components/music/loading-skeletons"
 import { MediaCard } from "@/components/music/media-card"
+import { PageTitle } from "@/components/music/page-title"
 import { CardsRail, RailControls, useRailApi } from "@/components/music/media-rail"
 import { Section } from "@/components/music/section"
 import { StateHero } from "@/components/music/state-hero"
@@ -269,7 +270,14 @@ function SearchPage() {
 
     return (
         <div className="space-y-6">
-            <h1 className="sr-only">搜索</h1>
+            <PageTitle
+                title="搜索"
+                subtitle={
+                    mode === "local"
+                        ? "本地音乐库"
+                        : "在线 · 网易云音乐"
+                }
+            />
             <div className="space-y-3">
                 <div className="flex flex-wrap gap-2">
                     <ModeChip

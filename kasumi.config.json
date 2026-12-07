@@ -10,12 +10,15 @@
     {
       "id": "musicstorm",
       "manifest": "extensions/musicstorm.extension.json",
-      "platforms": ["windows", "android"]
+      "platforms": [
+        "windows",
+        "android"
+      ]
     }
   ],
   "windows": {
     "packageName": "music-storm",
-    "version": "26.11.15",
+    "version": "26.12.7",
     "commands": "all",
     "permissions": "all",
     "decorations": false,
@@ -61,11 +64,18 @@
         "https://p7.music.126.net",
         "https://p8.music.126.net"
       ]
+    },
+    "shell": {
+      "allowedOrigins": [
+        "https://github.com",
+        "https://blog.miomoe.cn",
+        "https://music.miomoe.cn"
+      ]
     }
   },
   "android": {
     "packageName": "dev.kasumi.music_storm",
-    "version": "26.11.15",
+    "version": "26.12.7",
     "commands": "all",
     "permissions": "all",
     "http": {

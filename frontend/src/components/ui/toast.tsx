@@ -78,6 +78,32 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
     // 仅原生 Android 需要状态栏安全区边距；网页版浏览器顶部无遮挡
     const topInset =
         isAndroid() && !isWebMode() ? "env(safe-area-inset-top)" : undefined
+    // 移动端顶部有「下载提示条 + 底部导航」两层常驻结构，通知必须让开，
+    // 否则会盖住导航按钮导致点不到
+    const [mobileTop, setMobileTop] = useState<number | null>(null)
+
+    useEffect(() => {
+        if (!isMobile) {
+            setMobileTop(null)
+            return
+        }
+        function measure() {
+            const banner = document.querySelector<HTMLElement>(
+                ".app-stage .download-banner",
+            )
+            const nav = document.querySelector<HTMLElement>(
+                ".app-stage .mobile-nav-bar",
+            )
+            const bottom = Math.max(
+                banner?.getBoundingClientRect().bottom ?? 0,
+                nav?.getBoundingClientRect().bottom ?? 0,
+            )
+            setMobileTop(bottom > 0 ? bottom + prefs.margin : null)
+        }
+        measure()
+        window.addEventListener("resize", measure)
+        return () => window.removeEventListener("resize", measure)
+    }, [isMobile, prefs.margin])
 
     return (
         <ToastPrimitive.Viewport
@@ -93,6 +119,9 @@ function ToastViewport({ className, ...props }: ToastPrimitive.Viewport.Props) {
                     { position, margin: prefs.margin },
                     topInset,
                 ),
+                ...(isMobile && mobileTop !== null
+                    ? { top: mobileTop, bottom: "auto" }
+                    : null),
                 ...props.style,
             }}
             {...props}

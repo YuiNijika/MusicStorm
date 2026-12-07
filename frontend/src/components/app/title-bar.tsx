@@ -64,11 +64,7 @@ function TitleBar({
     const activeHue = resolveAccentHue(appearance)
     const customActive = appearance.accent === "custom"
 
-    const chromeIconBtn = cn(
-        "flex size-8 cursor-pointer items-center justify-center rounded-full",
-        "text-foreground/70 outline-none transition-[color,background-color,transform] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-        "hover:bg-[var(--surface-fill)] hover:text-foreground active:scale-[0.97] active:duration-[var(--duration-press)]",
-    )
+    const chromeIconBtn = "app-chrome-button"
 
     function handleDragStart(event: PointerEvent<HTMLElement>) {
         startDragging(event)
@@ -86,14 +82,9 @@ function TitleBar({
 
     return (
         <header className="app-title-bar shrink-0 select-none">
-            <div
-                className={cn(
-                    "material-chrome flex h-12 items-center justify-between px-3",
-                    isMacStyle && "relative h-[46px] px-4",
-                )}
-            >
+            <div className="app-titlebar-inner">
                 {isMacStyle ? (
-                    <div className="relative z-10 flex items-center gap-2 pr-2">
+                    <div className="app-titlebar-left">
                         {!web ? (
                             <>
                                 <TrafficLight tone="close" title="关闭" onClick={close} />
@@ -108,7 +99,7 @@ function TitleBar({
                     </div>
                 ) : (
                     <div
-                        className="flex min-w-0 flex-1 cursor-default items-center gap-2.5 pl-1"
+                        className="app-brand cursor-default"
                         onPointerDown={handleDragStart}
                     >
                         <BrandMark />
@@ -116,26 +107,28 @@ function TitleBar({
                     </div>
                 )}
 
+                {/* 中间整段作为拖拽热区，不塞占位文案 */}
+                <div
+                    className="app-titlebar-drag"
+                    onPointerDown={handleDragStart}
+                />
+
+                {/* MAC 样式：品牌居中，两侧留空只做拖拽 */}
                 {isMacStyle ? (
-                    <div
-                        className="absolute inset-x-0 top-0 flex h-full cursor-default items-center justify-center px-24"
-                        onPointerDown={handleDragStart}
-                    >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                            <BrandMark />
-                            {titleBlock}
-                        </div>
+                    <div className="app-titlebar-center">
+                        <BrandMark />
+                        {titleBlock}
                     </div>
                 ) : null}
 
-                <div className="relative z-10 flex items-center gap-1">
+                <div className="app-titlebar-actions">
                     <DropdownMenu>
                         <DropdownMenuTrigger
                             className={chromeIconBtn}
                             title="外观"
                             aria-label="外观"
                         >
-                            <Palette className="size-4" />
+                            <Palette className="size-[15px]" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent
                             align="end"
@@ -354,11 +347,11 @@ function TitleBar({
                         className={chromeIconBtn}
                         onClick={() => void openExternalUrl(GITHUB_REPO_URL)}
                     >
-                        <GitHubMark className="size-4" />
+                        <GitHubMark className="size-[15px]" />
                     </button>
 
                     {!isMacStyle && !web ? (
-                        <div className="ml-1 flex items-center">
+                        <div className="app-window-controls">
                             <WindowAction title="最小化" onClick={minimize}>
                                 <span className="block h-px w-3 bg-current" />
                             </WindowAction>
@@ -390,7 +383,7 @@ function TitleBar({
 }
 
 function BrandMark() {
-    return <img src="/icon.svg" alt="MusicStorm" className="size-7" />
+    return <img src="/icon.svg" alt="MusicStorm" className="app-brand-mark" />
 }
 
 // lucide 新版本已移除品牌图标，本地内联 GitHub mark
@@ -423,16 +416,9 @@ function TitleText({
     onOpenUpdate?: () => void
 }) {
     return (
-        <div className={cn("min-w-0", centered && "text-center")}>
-            <div
-                className={cn(
-                    "flex min-w-0 items-center gap-1.5",
-                    centered && "justify-center",
-                )}
-            >
-                <p className="truncate text-[13px] font-semibold tracking-[-0.01em] text-foreground">
-                    {title}
-                </p>
+        <div className={cn("app-brand-copy", centered && "is-centered")}>
+            <span className="app-brand-name-row">
+                <span className="app-brand-name">{title}</span>
                 {showNew ? (
                     <button
                         type="button"
@@ -452,18 +438,16 @@ function TitleText({
                         }}
                         className={cn(
                             "shrink-0 cursor-pointer rounded-full px-1.5 py-px",
-                            "bg-primary text-[10px] font-semibold uppercase tracking-[0.04em] text-primary-foreground",
-                            "shadow-sm transition-transform duration-[var(--duration-press)] active:scale-[0.96]",
+                            "bg-primary text-[9px] font-semibold uppercase tracking-[0.06em] text-primary-foreground",
+                            "transition-transform duration-[var(--duration-press)] active:scale-[0.96]",
                             "hover:bg-primary/90",
                         )}
                     >
                         new
                     </button>
                 ) : null}
-            </div>
-            <p className="truncate text-[11px] tracking-[0.01em] text-muted-foreground">
-                {subtitle}
-            </p>
+            </span>
+            <span className="app-brand-sub">{subtitle}</span>
         </div>
     )
 }
@@ -515,12 +499,8 @@ function WindowAction({
             title={title}
             aria-label={title}
             onClick={onClick}
-            className={cn(
-                "flex h-8 w-11 cursor-pointer items-center justify-center text-foreground/70 transition-colors",
-                "hover:bg-black/[0.06] active:bg-black/[0.1] dark:hover:bg-white/[0.08] dark:active:bg-white/[0.12]",
-                danger &&
-                "hover:bg-[#e81123] hover:text-white active:bg-[#c50f1f] dark:hover:bg-[#e81123]",
-            )}
+            className={cn("app-window-button", danger && "is-danger")}
+            data-danger={danger ? "true" : "false"}
         >
             {children}
         </button>

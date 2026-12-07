@@ -6,6 +6,7 @@ import { loginWithEmail } from "@/lib/netease/auth-email"
 import { loginWithCellphone, sendCaptcha } from "@/lib/netease/auth-phone"
 import {
     applyNeteaseCredentials,
+    isNeteaseLoggedIn,
     parseNeteaseCookieInput,
 } from "@/lib/netease/auth-cookie"
 import { openNeteaseRegister } from "@/lib/netease/open-register"
@@ -57,8 +58,17 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
     const loggingInRef = useRef(false)
 
     const handleSuccess = async () => {
-        await refresh()
-        notifySuccess("登录成功")
+        const profile = await refresh()
+        // 只有真的写入了凭证才算登录成功；否则会「弹了成功提示但仍是未登录」。
+        // 抛错让调用方（扫码区/手机/邮箱）把原因展示在各自的位置
+        if (!profile && !isNeteaseLoggedIn()) {
+            throw new Error(
+                "登录已确认，但没有拿到 MUSIC_U 登录凭证。请重试，或改用「Cookie」方式粘贴登录",
+            )
+        }
+        notifySuccess("登录成功", {
+            description: profile?.nickname ?? undefined,
+        })
         onOpenChange(false)
     }
 

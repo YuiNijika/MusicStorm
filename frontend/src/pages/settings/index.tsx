@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react"
 import {
-    HelpCircle,
     Heart,
     MessageSquare,
     Keyboard,
@@ -17,12 +16,12 @@ import {
 
 import { NeteaseAuthDialog } from "@/components/auth/netease-auth-dialog"
 import { useFrontendMode } from "@/components/app/frontend-mode-provider"
+import { PageTitle } from "@/components/music/page-title"
 import type { TitleBarStyle } from "@/components/app/title-bar"
 import { isWebMode } from "@/lib/web-mode"
 import { openExternalUrl } from "@/lib/open-external"
 import { AccountTab } from "@/pages/settings/account-tab"
 import { AppearanceTab } from "@/pages/settings/appearance-tab"
-import { FaqTab } from "@/pages/settings/faq-tab"
 import { HotkeysTab } from "@/pages/settings/hotkeys-tab"
 import { OtherTab } from "@/pages/settings/other-tab"
 import { PlaybackTab } from "@/pages/settings/playback-tab"
@@ -48,7 +47,6 @@ const TABS: {
     { id: "account", label: "账号", icon: User },
     { id: "update", label: "更新", icon: RefreshCw },
     { id: "hotkeys", label: "快捷键", icon: Keyboard },
-    { id: "faq", label: "常见问题", icon: HelpCircle },
     { id: "feedback", label: "反馈提议", icon: MessageSquare },
     { id: "sponsor", label: "支持开发", icon: Heart },
     { id: "other", label: "其他", icon: SlidersHorizontal },
@@ -98,8 +96,12 @@ function SettingsPage({
     }, [onTabChange, tab, tabVisible])
 
     return (
-        <div className="flex flex-col gap-4 lg:flex-row lg:gap-8">
-            <h1 className="sr-only">设置</h1>
+        <div className="space-y-6">
+            <PageTitle
+                title="设置"
+                subtitle="外观、播放、账号与更新"
+            />
+            <div className="flex flex-col gap-4 lg:flex-row lg:gap-8">
             <nav
                 aria-label="设置分类"
                 className="shrink-0 lg:sticky lg:top-6 lg:w-44 lg:self-start"
@@ -174,7 +176,7 @@ function SettingsPage({
                                     "active:scale-[0.98] active:duration-[var(--duration-press)]",
                                     "lg:w-full lg:rounded-xl",
                                     active
-                                        ? "bg-primary text-primary-foreground shadow-sm"
+                                        ? "bg-[var(--chrome-fill-active)] text-foreground"
                                         : "text-muted-foreground hover:bg-[var(--surface-fill)] hover:text-foreground",
                                 )}
                             >
@@ -218,12 +220,10 @@ function SettingsPage({
                             <UpdateTab />
                         ) : null}
                         {tab === "hotkeys" ? <HotkeysTab /> : null}
-                        {tab === "faq" ? (
-                            <FaqTab onOpenFeedback={onOpenFeedback} />
-                        ) : null}
                         {tab === "other" ? <OtherTab /> : null}
                     </div>
                 </div>
+            </div>
             </div>
 
             <NeteaseAuthDialog open={authOpen} onOpenChange={setAuthOpen} />

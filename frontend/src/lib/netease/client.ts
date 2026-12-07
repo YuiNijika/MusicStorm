@@ -8,6 +8,7 @@ import {
     DEFAULT_BASE_URL,
     getApiSettings,
     getNeteaseBaseUrl,
+    getNeteaseExternalBaseUrl,
 } from "@/lib/netease/api-settings"
 import { getNeteaseCookieParam } from "@/lib/netease/auth-cookie"
 import { getApiCacheTtlMs } from "@/lib/netease/cache-prefs"
@@ -16,7 +17,11 @@ import {
     isNeedLoginBody,
 } from "@/lib/netease/session-guard"
 import { resolveRealIp } from "@/lib/netease/native/real-ip"
-import { nativeNeteaseRequest } from "@/lib/netease/native/request"
+import {
+    isTauriRuntime,
+    nativeHttpRequest,
+    nativeNeteaseRequest,
+} from "@/lib/netease/native/request"
 import { NETEASE_PATHS } from "@/lib/netease/paths"
 import { upgradeNeteaseUrls } from "@/lib/music/upgrade-url"
 
@@ -72,7 +77,11 @@ function mergeParams(
     return { ...(query ?? {}), ...(params ?? {}) }
 }
 
-function assertNeteasePayload(path: string, data: unknown): void {
+function assertNeteasePayload(
+    path: string,
+    data: unknown,
+    hadAuth = true,
+): void {
     if (!data || typeof data !== "object") {
         return
     }
@@ -91,9 +100,10 @@ function assertNeteasePayload(path: string, data: unknown): void {
         return
     }
     // 收藏/统计等隐私接口在凭证真失效时回需要登录码，这里识别并触发重新登录，
-    // 因为资料接口常仍给 200，单看它会漏判
+    // 因为资料接口常仍给 200，单看它会漏判。
+    // hadAuth=false 的请求（登录前发出的游客请求）晚到时不能清掉刚写入的凭证
     if (isNeedLoginBody(body)) {
-        handleLoginFailure()
+        handleLoginFailure({ hadAuth })
     }
     const detail =
         body.msg?.trim() ||
@@ -137,12 +147,12 @@ function shouldCache(path: string, method: string): boolean {
 }
 
 async function fetchExternal<T>(
+    base: string,
     path: string,
     method: string,
     params: Record<string, string | number | boolean | undefined> | undefined,
     cookie: string | null,
 ): Promise<T> {
-    const base = getNeteaseBaseUrl()
     const baseUrl = base.endsWith("/") ? base : `${base}/`
     // path 以 / 开头会覆盖 base 的路径段（官方源带 /netease/music 子路径），
     // 去掉前导斜杠让 base 路径段生效；对无子路径的第三方源结果不变
@@ -178,35 +188,61 @@ async function fetchExternal<T>(
     }
 
     // 登录凭证经 URL cookie 参数透传（auth-cookie 体系），不依赖浏览器 cookie；
-    // 必须 omit——credentials: include 会让 CORS 要求响应头返回具体 origin，
-    // 与官方源/第三方源的 `Access-Control-Allow-Origin: *` 冲突而被浏览器拦截
-    const fetchInit: RequestInit = {
-        method,
-        credentials: "omit",
-    }
-    if (isPost && bodyParams) {
-        fetchInit.body = bodyParams
-        fetchInit.headers = { "Content-Type": "application/x-www-form-urlencoded" }
-    }
-
-    const response = await fetch(url.toString(), fetchInit)
-
-    if (!response.ok) {
-        let detail = `HTTP ${response.status}`
-        try {
-            const errBody = (await response.json()) as {
-                msg?: string
-                message?: string
+    // 桌面端走宿主代理：webview 的 fetch 会被 CORS 拦（官方源不回 ACAO），
+    // 代理还能顺带拿到 Set-Cookie。浏览器（网页版）继续用 fetch。
+    let raw: unknown
+    if (isTauriRuntime()) {
+        const native = await nativeHttpRequest({
+            url: url.toString(),
+            method: isPost ? "POST" : "GET",
+            body: isPost ? bodyParams : undefined,
+            cookie: cookie ?? undefined,
+            referer: "https://music.163.com/",
+        })
+        if (native.status >= 400) {
+            let detail = `HTTP ${native.status}`
+            try {
+                const errBody = JSON.parse(native.body) as {
+                    msg?: string
+                    message?: string
+                }
+                detail = errBody.msg?.trim() || errBody.message?.trim() || detail
+            } catch {
+                // 非 JSON 响应，保留 HTTP 状态码信息即可
             }
-            detail = errBody.msg?.trim() || errBody.message?.trim() || detail
-        } catch {
-            // 非 JSON 响应，保留 HTTP 状态码信息即可
+            throw new Error(`网易云接口失败: ${detail}`)
         }
-        throw new Error(`网易云接口失败: ${detail}`)
+        raw = JSON.parse(native.body || "{}")
+    } else {
+        const fetchInit: RequestInit = {
+            method,
+            credentials: "omit",
+        }
+        if (isPost && bodyParams) {
+            fetchInit.body = bodyParams
+            fetchInit.headers = { "Content-Type": "application/x-www-form-urlencoded" }
+        }
+
+        const response = await fetch(url.toString(), fetchInit)
+
+        if (!response.ok) {
+            let detail = `HTTP ${response.status}`
+            try {
+                const errBody = (await response.json()) as {
+                    msg?: string
+                    message?: string
+                }
+                detail = errBody.msg?.trim() || errBody.message?.trim() || detail
+            } catch {
+                // 非 JSON 响应，保留 HTTP 状态码信息即可
+            }
+            throw new Error(`网易云接口失败: ${detail}`)
+        }
+        raw = await response.json()
     }
 
     // 网易云封面仍是 http 地址，HTTPS 页面会按混合内容拒绝，这里统一升级后交给后续解包
-    const json = upgradeNeteaseUrls(await response.json()) as T & {
+    const json = upgradeNeteaseUrls(raw) as T & {
         success?: boolean
         code?: number
         message?: string
@@ -256,6 +292,9 @@ async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
     const settings = getApiSettings()
     const method = options.method ?? "GET"
     const cookieParam = getNeteaseCookieParam() ?? null
+    // 本条请求是否携带 MUSIC_U：301/302 只有在带凭证的请求上才算「当前会话失效」
+    const hadAuth =
+        cookieParam != null && /(?:^|;\s*)MUSIC_U=/.test(cookieParam)
     const params = mergeParams(options.params, options.query)
     const checkCode = options.checkCode !== false
     const modeKey =
@@ -275,7 +314,7 @@ async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
                     // 旧缓存里可能还是 http 封面，命中时同样升级
                     const cached = upgradeNeteaseUrls(JSON.parse(hit)) as T
                     if (checkCode) {
-                        assertNeteasePayload(options.path, cached)
+                        assertNeteasePayload(options.path, cached, hadAuth)
                     }
                     return cached
                 } catch {
@@ -289,6 +328,7 @@ async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
             data = await nativeNeteaseRequest<T>(options.path, params ?? {})
         } else {
             data = await fetchExternal<T>(
+                getNeteaseBaseUrl(),
                 options.path,
                 method,
                 params,
@@ -297,7 +337,7 @@ async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
         }
 
         if (checkCode) {
-            assertNeteasePayload(options.path, data)
+            assertNeteasePayload(options.path, data, hadAuth)
         }
 
         if (cacheable) {
@@ -321,3 +361,48 @@ async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
 }
 
 export { DEFAULT_BASE_URL, getNeteaseBaseUrl, neteaseRequest, NETEASE_PATHS }
+
+/**
+ * 强制走外部 API 源的请求（忽略当前「内置 API」设置）。
+ * 内置模式经宿主代理转发，宿主把 Set-Cookie 收进内部 jar、不保证回传，
+ * 且 eapi 登录链路在宿主指纹下不签发 MUSIC_U；需要真凭证时绕开内置模式。
+ */
+async function neteaseExternalRequest<T>(options: {
+    path: string
+    params?: Record<string, string | number | boolean | undefined>
+    method?: "GET" | "POST"
+}): Promise<T> {
+    const cookieParam = getNeteaseCookieParam() ?? null
+    return fetchExternal<T>(
+        getNeteaseExternalBaseUrl(),
+        options.path,
+        options.method ?? "GET",
+        options.params,
+        cookieParam,
+    )
+}
+
+/**
+ * 登录类接口专用通道。
+ * 内置模式下登录必须走外部源：宿主代理拿不到会话 cookie，而且 eapi 扫码
+ * 在宿主的设备指纹下只回设备标识、不签发 MUSIC_U（实测）。其余接口仍走
+ * 当前模式，登录拿到的 MUSIC_U 用同一枚 deviceId，内置请求照样有效。
+ */
+async function neteaseLoginRequest<T>(options: {
+    path: string
+    params?: Record<string, string | number | boolean | undefined>
+    method?: "GET" | "POST"
+}): Promise<T> {
+    if (getApiSettings().mode === "integrated") {
+        return neteaseExternalRequest<T>(options)
+    }
+    return neteaseRequest<T>({
+        path: options.path,
+        params: options.params,
+        method: options.method,
+        checkCode: false,
+        skipCache: true,
+    })
+}
+
+export { neteaseExternalRequest, neteaseLoginRequest }

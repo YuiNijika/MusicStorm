@@ -5,6 +5,7 @@
 
 import {
     clearNeteaseSession,
+    getLastMusicUWriteAt,
     isNeteaseLoggedIn,
 } from "@/lib/netease/auth-cookie"
 import { fetchUserAccount } from "@/lib/netease/user"
@@ -20,8 +21,17 @@ const NEED_LOGIN_TEXT =
 // 广播节流：同一次会话内避免多个收藏接口同时失败连弹
 const BROADCAST_COOLDOWN_MS = 30_000
 
+// 刚写入新 MUSIC_U 后的静默期：这段时间内的 301/302 多半来自登录前发出的
+// 游客请求（或在途的旧凭证请求），拿它清会话就会「登录成功却掉回未登录」
+const LOGIN_GRACE_MS = 12_000
+
 let lastBroadcastAt = 0
 let checkInFlight: Promise<void> | null = null
+
+function inLoginGrace(): boolean {
+    const at = getLastMusicUWriteAt()
+    return at > 0 && Date.now() - at < LOGIN_GRACE_MS
+}
 
 function isExpiredError(error: unknown): boolean {
     const message = error instanceof Error ? error.message : String(error)
@@ -34,6 +44,10 @@ function isExpiredError(error: unknown): boolean {
 
 /** 进入失效处理路径时调用。游客失效不值得弹窗，仅清掉本地遗留凭证。 */
 function broadcastLoginRequired(): void {
+    // 静默期内的失效信号一律不处理：凭证刚写入，等下一轮请求再判定
+    if (inLoginGrace()) {
+        return
+    }
     const now = Date.now()
     if (now - lastBroadcastAt < BROADCAST_COOLDOWN_MS) {
         clearNeteaseSession()
@@ -48,10 +62,19 @@ function broadcastLoginRequired(): void {
     })
 }
 
-/** 统一的登录失效入口，只对本地认为已登录的会话生效。 */
-export function handleLoginFailure(): void {
+/**
+ * 统一的登录失效入口，只对本地认为已登录的会话生效。
+ * hadAuth=false 表示这条请求本身没带 MUSIC_U（登录前的游客请求晚到），
+ * 即使本地已登录也不能据此清凭证。
+ */
+export function handleLoginFailure(
+    context: { hadAuth?: boolean } = {},
+): void {
     if (!isNeteaseLoggedIn()) {
         clearNeteaseSession()
+        return
+    }
+    if (context.hadAuth === false) {
         return
     }
     broadcastLoginRequired()

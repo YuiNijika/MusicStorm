@@ -21,6 +21,7 @@ import {
 } from "@/lib/netease/account-vault"
 import {
     clearNeteaseSession,
+    getLastMusicUWriteAt,
     isNeteaseLoggedIn,
 } from "@/lib/netease/auth-cookie"
 import {
@@ -97,17 +98,20 @@ function NeteaseSessionProvider({ children }: { children: ReactNode }) {
             return null
         }
 
-        // API 抖动（网络/风控/外部源异常）时保留登录态，45s 后自动重试一次
+        // API 抖动（网络/风控/外部源异常）时保留登录态，稍后自动重试一次；
+        // 刚登录完的补拉要快，避免「登录成功但头像昵称空白」持续太久
         const scheduleRetry = () => {
             if (retryRef.current != null) {
                 return
             }
+            const freshLogin =
+                Date.now() - getLastMusicUWriteAt() < 60_000
             retryRef.current = window.setTimeout(() => {
                 retryRef.current = null
                 if (isNeteaseLoggedIn()) {
                     void refresh()
                 }
-            }, 45_000)
+            }, freshLogin ? 6_000 : 45_000)
         }
 
         try {

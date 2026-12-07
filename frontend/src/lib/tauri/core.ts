@@ -9,6 +9,7 @@ const EQ_FREQUENCIES = [
 ]
 
 const shortcutByAction = new Map<string, string>()
+const actionByShortcut = new Map<string, string>()
 
 function stringArg(args: InvokeArgs, name: string): string {
     const value = args[name]
@@ -101,6 +102,7 @@ async function invokeBuiltin<TResult>(
                     .unregister({ shortcut: previous })
                     .catch(() => undefined)
                 shortcutByAction.delete(action)
+                actionByShortcut.delete(previous)
             }
             if (!combo) {
                 return { registered: false } as TResult
@@ -110,6 +112,7 @@ async function invokeBuiltin<TResult>(
             })
             if (result.registered) {
                 shortcutByAction.set(action, combo)
+                actionByShortcut.set(combo, action)
             }
             return result as TResult
         }
@@ -164,4 +167,18 @@ export function convertFileSrc(path: string): string {
         windowId: currentKasumiWindowId() ?? "",
     })
     return `https://app.local/__ksm_file?${query.toString()}`
+}
+
+export function onGlobalShortcutAction(
+    listener: (action: string) => void,
+): () => void {
+    if (!initializeKasumiBridge()) {
+        return () => {}
+    }
+    return KSM.globalShortcut.onTriggered(({ shortcut }) => {
+        const action = actionByShortcut.get(shortcut)
+        if (action) {
+            listener(action)
+        }
+    })
 }

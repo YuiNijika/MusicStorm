@@ -32,6 +32,9 @@ constexpr char kCommand[] = "app.musicstorm.command";
 constexpr char kPermission[] = "app.musicstorm";
 constexpr char kEvent[] = "app.musicstorm.event";
 constexpr std::uint64_t kMaxCoverBytes = 16 * 1024 * 1024;
+// 网易云请求共用一条宿主 cookie jar：宿主只把 Set-Cookie 存进 jar，
+// 登录后要回读 jar 才能拿到 MUSIC_U / __csrf
+constexpr char kNeteaseCookieJar[] = "netease";
 
 const std::vector<std::string>& AudioExtensions() {
     static const std::vector<std::string> extensions = {
@@ -1183,7 +1186,10 @@ inline Json MusicStormPlugin::Dispatch(
         KSMWindowState state;
         state.visible = true;
         state.always_on_top = true;
-        state.transparent = true;
+        // 透明窗口在 WebView2 下走 WS_EX_LAYERED + SetLayeredWindowAttributes，
+        // DirectComposition 的内容进不了分层窗口的 redirection surface，
+        // 表现为「窗口在、内容全透明」。两个小窗改为不透明 + 页面自带底色
+        state.transparent = false;
         state.resizable = false;
         state.decorations = false;
         state.skip_taskbar = true;
@@ -1240,7 +1246,8 @@ inline Json MusicStormPlugin::Dispatch(
         KSMWindowState state;
         state.visible = true;
         state.always_on_top = true;
-        state.transparent = true;
+        // 同上：桌面歌词也不能用分层透明窗口，否则整窗空白
+        state.transparent = false;
         state.resizable = true;
         state.decorations = false;
         state.skip_taskbar = true;
@@ -1644,13 +1651,18 @@ inline Json MusicStormPlugin::Dispatch(
         }
         return Json{{"path", path}, {"reused", false}};
     }
-    if (name == "netease_http_post") {
+    if (name == "netease_http_post" || name == "netease_http_request") {
+        // netease_http_request 是通用版本：支持 GET，并放行官方外部 API 域；
+        // 桌面端 webview 的 fetch 受 CORS 限制（api.miomoe.cn 不回 ACAO），
+        // 外部源只能经宿主代理发出去
+        const bool generic = name == "netease_http_request";
         const std::string url = Trimmed(RequiredString(payload, "url"));
         const bool allowed =
             url.starts_with("https://music.163.com/") ||
             url.starts_with("https://interface.music.163.com/") ||
             url.starts_with("https://interface3.music.163.com/") ||
-            url.starts_with("https://interfacepc.music.163.com/");
+            url.starts_with("https://interfacepc.music.163.com/") ||
+            (generic && url.starts_with("https://api.miomoe.cn/"));
         if (!allowed) {
             throw KSMHostException(
                 "INVALID_ARGS",
@@ -1680,9 +1692,13 @@ inline Json MusicStormPlugin::Dispatch(
         }
         KSMHttpRequestSpec request;
         request.url = url;
-        request.method = "POST";
+        const std::string method =
+            generic ? Trimmed(StringField(payload, "method")) : "POST";
+        const bool is_get = method == "GET";
+        request.method = is_get ? "GET" : "POST";
+        request.jar_id = std::string(kNeteaseCookieJar);
         request.headers = std::move(headers);
-        request.body = StringField(payload, "body");
+        request.body = is_get ? std::string() : StringField(payload, "body");
         if (!userAgent.empty()) {
             request.user_agent = userAgent;
         }
@@ -1714,16 +1730,41 @@ inline Json MusicStormPlugin::Dispatch(
             );
         }
         Json cookies = Json::array();
-        for (const auto& header : response->headers) {
-            if (LowerAscii(header.name) != "set-cookie") {
-                continue;
+        // 宿主只把 Set-Cookie 收进自己的 cookie jar（响应头里不回传），
+        // 所以给请求挂 jar_id，请求结束后回读 jar 拿到 MUSIC_U / __csrf。
+        // 读完立刻清空：jar 里残留旧账号的 MUSIC_U 会被宿主合并进后续请求的
+        // Cookie 头，切号时就会用错账号。
+        if (context.host_services) {
+            try {
+                const auto jar = context.host_services->GetCookies(
+                    kNeteaseCookieJar,
+                    url
+                );
+                if (jar) {
+                    for (const auto& cookie : *jar) {
+                        if (cookie.name.empty()) {
+                            continue;
+                        }
+                        cookies.push_back(cookie.name + "=" + cookie.value);
+                    }
+                }
+                context.host_services->ClearCookies(kNeteaseCookieJar, url);
+            } catch (...) {
+                // jar 不可用时退回响应头解析，不影响其它接口
             }
-            const auto semicolon = header.value.find(';');
-            cookies.push_back(
-                semicolon == std::string::npos
-                    ? header.value
-                    : header.value.substr(0, semicolon)
-            );
+        }
+        if (cookies.empty()) {
+            for (const auto& header : response->headers) {
+                if (LowerAscii(header.name) != "set-cookie") {
+                    continue;
+                }
+                const auto semicolon = header.value.find(';');
+                cookies.push_back(
+                    semicolon == std::string::npos
+                        ? header.value
+                        : header.value.substr(0, semicolon)
+                );
+            }
         }
         return Json{
             {"status", response->status},
@@ -2314,7 +2355,18 @@ inline Json MusicStormPlugin::Dispatch(
                 "The download service is not configured."
             );
         }
-        const std::string url = Trimmed(RequiredString(payload, "url"));
+        // url 与 sourcePath 二选一：B 站 / 本地音频已经落在 app:// 缓存里，
+        // 直接读盘另存即可，重新走 URL 下载会缺 Referer 被防盗链挡掉
+        const std::string url = Trimmed(StringField(payload, "url"));
+        const std::string source_path = Trimmed(
+            StringField(payload, "sourcePath")
+        );
+        if (url.empty() && source_path.empty()) {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "A source path or URL is required."
+            );
+        }
         const std::string default_name = SafeDownloadName(
             StringField(payload, "defaultName", "track.mp3")
         );
@@ -2322,22 +2374,30 @@ inline Json MusicStormPlugin::Dispatch(
         if (!picked) {
             return nullptr;
         }
-        const std::string temporary =
-            "app://tmp/save-url-" + std::to_string(NowMs()) + ".bin";
-        const auto downloaded = context.host_services->Download(
-            url,
-            temporary,
-            true,
-            context.request_id
-        );
-        if (!downloaded) {
-            throw KSMHostException(
-                "IO_ERROR",
-                "The file could not be downloaded."
+        std::optional<std::vector<std::uint8_t>> bytes;
+        if (!source_path.empty()) {
+            bytes = context.file_system->ReadBytes(source_path);
+            if (!bytes) {
+                bytes = context.host_services->ReadPickedBytes(source_path);
+            }
+        } else {
+            const std::string temporary =
+                "app://tmp/save-url-" + std::to_string(NowMs()) + ".bin";
+            const auto downloaded = context.host_services->Download(
+                url,
+                temporary,
+                true,
+                context.request_id
             );
+            if (!downloaded) {
+                throw KSMHostException(
+                    "IO_ERROR",
+                    "The file could not be downloaded."
+                );
+            }
+            bytes = context.file_system->ReadBytes(temporary);
+            context.file_system->Remove(temporary);
         }
-        auto bytes = context.file_system->ReadBytes(temporary);
-        context.file_system->Remove(temporary);
         if (!bytes) {
             throw KSMHostException(
                 "IO_ERROR",

@@ -1,10 +1,10 @@
 const STORAGE_KEY = "musicstorm-sidebar"
 const SIDEBAR_STYLE_EVENT = "musicstorm-sidebar-style"
 
-// 侧栏两种风格，compact 为 Bilibili 式窄条，classic 为旧版分组宽栏
+// 侧栏两种风格：classic 为带文字的宽栏（与 launcher 一致，默认），compact 为窄图标条
 type SidebarStyle = "compact" | "classic"
 
-const DEFAULT_SIDEBAR_STYLE: SidebarStyle = "compact"
+const DEFAULT_SIDEBAR_STYLE: SidebarStyle = "classic"
 
 function readSidebarStyle(): SidebarStyle {
     if (typeof window === "undefined") {
@@ -20,7 +20,7 @@ function readSidebarStyle(): SidebarStyle {
             return DEFAULT_SIDEBAR_STYLE
         }
         const parsed = JSON.parse(raw) as { style?: unknown }
-        return parsed.style === "classic" ? "classic" : DEFAULT_SIDEBAR_STYLE
+        return parsed.style === "compact" ? "compact" : DEFAULT_SIDEBAR_STYLE
     } catch {
         return DEFAULT_SIDEBAR_STYLE
     }

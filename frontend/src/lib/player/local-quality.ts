@@ -67,6 +67,11 @@ function shouldUseNativeForTrack(input: {
     if (/^https?:\/\//i.test(filePath)) {
         return false
     }
+    // B 站音频是 app://cache 里的本地文件，H5 走 asset:// 协议时宿主不支持 Range，
+    // 媒体元素无法 seek（拖进度会退回 0 重播）；统一交给原生解码器按字节偏移 seek
+    if (track.source === "bilibili") {
+        return true
+    }
     if (pref === "native") {
         return true
     }

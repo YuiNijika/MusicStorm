@@ -19,24 +19,18 @@ function Section({
     className,
     variant = "default",
 }: SectionProps) {
-    const isListen = variant === "listen"
-
     return (
-        <section className={cn(isListen ? "space-y-3" : "space-y-3.5", className)}>
-            <div className="flex items-end justify-between gap-3 px-0.5">
+        <section
+            className={cn(
+                variant === "listen" ? "space-y-3" : "space-y-3",
+                className,
+            )}
+        >
+            <div className="section-heading">
                 <div className="min-w-0">
-                    <h2
-                        className={cn(
-                            "font-bold tracking-[-0.03em] text-foreground md:font-semibold",
-                            isListen ? "text-[22px]" : "text-[20px]",
-                        )}
-                    >
-                        {title}
-                    </h2>
+                    <h2 className="truncate">{title}</h2>
                     {description ? (
-                        <p className="mt-0.5 text-[13px] text-muted-foreground">
-                            {description}
-                        </p>
+                        <p className="truncate">{description}</p>
                     ) : null}
                 </div>
                 {action}

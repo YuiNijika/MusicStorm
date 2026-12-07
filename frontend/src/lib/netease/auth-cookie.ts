@@ -5,6 +5,23 @@ type NeteaseCredentials = {
     csrf: string | null
 }
 
+// 最近一次「换了新的 MUSIC_U」的时间。
+// 登录瞬间并发中的游客请求回包 301 会把刚写入的凭证立刻清掉，
+// 表现为「登录成功但仍是未登录」；失效判定据此加一段静默期。
+let lastMusicUWriteAt = 0
+
+function getLastMusicUWriteAt(): number {
+    return lastMusicUWriteAt
+}
+
+// 只有值变化才算一次新登录：资料接口每次都会回传同一枚 MUSIC_U，
+// 若每次都刷新时间戳，失效判定会被永久压住
+function markMusicUWrite(value: string): void {
+    if (window.localStorage.getItem("cookie-MUSIC_U") !== value) {
+        lastMusicUWriteAt = Date.now()
+    }
+}
+
 // 兼容两种上游格式：
 // - CloudMusicAPI / 外部源：`a=1;;b=2`，双分号分隔整条 Set-Cookie
 // - 仅 `;` 分隔的 `name=value` 列表
@@ -36,6 +53,9 @@ function setCookiesFromApi(cookieString: string): void {
             document.cookie = `${key}=${value}`
         } catch {
             // 非同源 document.cookie 可能写不进去，仍落 localStorage
+        }
+        if (key === "MUSIC_U") {
+            markMusicUWrite(value)
         }
         window.localStorage.setItem(`cookie-${key}`, value)
     }
@@ -131,6 +151,7 @@ function applyNeteaseCredentials(credentials: NeteaseCredentials): void {
     } catch {
         // localStorage 已兜底，cookie 写入失败可忽略
     }
+    markMusicUWrite(credentials.musicU)
     window.localStorage.setItem("cookie-MUSIC_U", credentials.musicU)
 
     if (credentials.csrf) {
@@ -201,14 +222,130 @@ function getNeteaseCookieParam(): string {
     return `${parts.join("; ")};`
 }
 
+const MUSIC_U_PATTERN = /MUSIC_U=([^;,\s"']+)/
+
+/**
+ * 从任意登录响应里挖出 MUSIC_U。
+ * 不同 API 源的放置位置完全不一样：顶层 cookie、data.cookie、data.data.cookie、
+ * cookies 数组、甚至直接给 musicU 值。只认某一种形状就会出现「扫码成功但没登录态」。
+ */
+function extractMusicUFromPayload(payload: unknown, depth = 0): string | null {
+    if (payload == null || depth > 5) {
+        return null
+    }
+    if (typeof payload === "string") {
+        const hit = MUSIC_U_PATTERN.exec(payload)
+        return hit?.[1] ? `MUSIC_U=${hit[1]}` : null
+    }
+    if (Array.isArray(payload)) {
+        for (const item of payload) {
+            const hit = extractMusicUFromPayload(item, depth + 1)
+            if (hit) {
+                return hit
+            }
+        }
+        return null
+    }
+    if (typeof payload !== "object") {
+        return null
+    }
+
+    const record = payload as Record<string, unknown>
+    // 直给值形态：{ musicU: "xxx" } / { MUSIC_U: "xxx" }
+    for (const key of ["musicU", "music_u", "MUSIC_U", "musicUToken"]) {
+        const value = record[key]
+        if (typeof value === "string" && value.trim() && !value.includes("=")) {
+            return `MUSIC_U=${value.trim()}`
+        }
+    }
+    // 常见承载字段优先，避免被无关字符串里的同名片段误导
+    for (const key of ["cookie", "cookies", "data", "body", "result"]) {
+        const hit = extractMusicUFromPayload(record[key], depth + 1)
+        if (hit) {
+            return hit
+        }
+    }
+    for (const value of Object.values(record)) {
+        const hit = extractMusicUFromPayload(value, depth + 1)
+        if (hit) {
+            return hit
+        }
+    }
+    return null
+}
+
+/** 响应里是否存在 MUSIC_U（用于区分「没回 cookie」和「cookie 里没 MUSIC_U」） */
+function payloadHasCookieField(payload: unknown): boolean {
+    if (payload == null || typeof payload !== "object") {
+        return false
+    }
+    const record = payload as Record<string, unknown>
+    const nested = record.data as Record<string, unknown> | undefined
+    return (
+        typeof record.cookie === "string" ||
+        typeof nested?.cookie === "string" ||
+        Array.isArray(record.cookies)
+    )
+}
+
+const COOKIE_ATTRS = new Set([
+    "Max-Age",
+    "Expires",
+    "Path",
+    "Domain",
+    "HttpOnly",
+    "SameSite",
+    "Secure",
+    "Priority",
+])
+
+/**
+ * 列出响应 cookie 里出现的键名（不含值），用于诊断
+ * 「接口到底回了哪些 cookie」这类问题，避免把凭证打进日志/提示
+ */
+function cookieNamesFromPayload(payload: unknown, depth = 0): string[] {
+    const names = new Set<string>()
+    const collect = (value: unknown, level: number) => {
+        if (value == null || level > 5) {
+            return
+        }
+        if (typeof value === "string") {
+            for (const match of value.matchAll(/(?:^|[;\s])([A-Za-z0-9_-]+)=/g)) {
+                const name = match[1]
+                if (name && !COOKIE_ATTRS.has(name)) {
+                    names.add(name)
+                }
+            }
+            return
+        }
+        if (Array.isArray(value)) {
+            for (const item of value) {
+                collect(item, level + 1)
+            }
+            return
+        }
+        if (typeof value === "object") {
+            for (const item of Object.values(value as Record<string, unknown>)) {
+                collect(item, level + 1)
+            }
+        }
+    }
+    collect(payload, depth)
+    return [...names]
+}
+
 export {
     applyNeteaseCredentials,
     clearNeteaseSession,
+    cookieNamesFromPayload,
+    extractMusicUFromPayload,
     getCookie,
+    getLastMusicUWriteAt,
     getNeteaseCookieParam,
     getNeteaseDeviceId,
     isNeteaseLoggedIn,
     parseNeteaseCookieInput,
+    payloadHasCookieField,
     removeCookie,
     setCookiesFromApi,
     snapshotNeteaseCredentials,

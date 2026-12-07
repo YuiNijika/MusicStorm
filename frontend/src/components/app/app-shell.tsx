@@ -26,6 +26,7 @@ import { useNowPlayingTitle } from "@/hooks/use-now-playing-title"
 import { usePlayer } from "@/hooks/use-player"
 import { usePlayerHotkeys } from "@/hooks/use-player-hotkeys"
 import { useDeepLinkPlayback } from "@/hooks/use-deep-link-playback"
+import { useGlobalShortcuts } from "@/hooks/use-global-shortcuts"
 import { useTrayCommands } from "@/hooks/use-tray-commands"
 import { isNativeMacOS } from "@/lib/platform"
 import { isWebMode } from "@/lib/web-mode"
@@ -136,6 +137,7 @@ function AppShell({
     usePlayerHotkeys()
     const { askOpen, cancelClose, confirmClose } = useCloseToTray()
     useTrayCommands()
+    useGlobalShortcuts()
     useAutoSignin()
     useMacOSNowPlaying()
     useAndroidNowPlaying()
@@ -190,7 +192,7 @@ function AppShell({
                 跳到主要内容
             </a>
             {!nativeMacOS ? (
-                <div className="hidden md:block">
+                <div className="app-titlebar-slot hidden md:block">
                     <TitleBar
                         style={titleBarStyle}
                         onOpenUpdate={onOpenUpdate}
@@ -198,28 +200,32 @@ function AppShell({
                 </div>
             ) : null}
 
-            {/* 网页版下载提示条：navbar 下方、内容上方；桌面版不渲染 */}
-            <DownloadBanner />
-
-            <MobileNavBar activeRoute={activeRoute === "feedback" ? "settings" : activeRoute} onNavigate={onNavigate} showActive={detail?.type !== "comments"} />
-
-            <div className="flex min-h-0 flex-1">
+            {/* 浮动侧栏 + 独立主面板：分割方式对齐 launcher（窗口底 / 侧栏底 / 面板底三层） */}
+            <div className="app-body">
                 <Sidebar activeRoute={activeRoute === "feedback" ? "settings" : activeRoute} onNavigate={onNavigate} showActive={detail?.type !== "comments"} />
 
-                <main
-                    id="main-content"
-                    ref={mainRef}
-                    tabIndex={-1}
-                    className="page-content-host apple-scroll min-w-0 flex-1 overflow-y-auto"
-                >
-                    <div ref={contentRef} className="w-full px-4 pt-4 pb-24 sm:px-6 sm:py-6 md:px-10 md:pb-10 xl:px-16">
-                        {children}
-                    </div>
-                </main>
+                <div className="app-stage">
+                    {/* 网页版下载提示条：主面板顶部；桌面版不渲染 */}
+                    <DownloadBanner />
+
+                    <MobileNavBar activeRoute={activeRoute === "feedback" ? "settings" : activeRoute} onNavigate={onNavigate} showActive={detail?.type !== "comments"} />
+
+                    <main
+                        id="main-content"
+                        ref={mainRef}
+                        tabIndex={-1}
+                        className="page-content-host apple-scroll"
+                    >
+                        <div ref={contentRef} className="app-stage-inner">
+                            {children}
+                        </div>
+                    </main>
+
+                    {/* 底部播放条（桌面 + 移动端共用；移动端已内置 safe-area-bottom 适配） */}
+                    <PlayerBar onOpenFullPlayer={() => setFullPlayerOpen(true)} />
+                </div>
             </div>
 
-            {/* 底部播放条（桌面 + 移动端共用；移动端已内置 safe-area-bottom 适配） */}
-            <PlayerBar onOpenFullPlayer={() => setFullPlayerOpen(true)} />
             <FullPlayer open={fullPlayerOpen} onClose={() => setFullPlayerOpen(false)} />
             <CloseConfirmDialog
                 open={askOpen}

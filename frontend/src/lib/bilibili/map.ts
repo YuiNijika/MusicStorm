@@ -1,8 +1,9 @@
 import type {
+    BilibiliPage,
     BilibiliSearchItem,
     BilibiliVideoData,
 } from "@/lib/bilibili/api"
-import type { Track } from "@/lib/types"
+import type { Track, TrackPart } from "@/lib/types"
 
 function parseDuration(value: string | number | undefined): number {
     if (typeof value === "number") {
@@ -111,6 +112,23 @@ function mapSearchItem(item: BilibiliSearchItem): Track | null {
     }
 }
 
+// 只有多 P 视频才需要分集列表，单 P 视频留着反而多占内存
+export function mapBilibiliParts(pages: BilibiliPage[] | undefined): TrackPart[] | undefined {
+    const parts = (pages ?? []).flatMap((page) =>
+        page.cid
+            ? [
+                  {
+                      cid: page.cid,
+                      page: page.page ?? 0,
+                      part: page.part?.trim() ?? "",
+                      durationMs: parseDuration(page.duration),
+                  },
+              ]
+            : [],
+    )
+    return parts.length > 1 ? parts : undefined
+}
+
 function mapVideoData(data: BilibiliVideoData): Track | null {
     const bvid = data.bvid?.trim()
     const aid = data.aid
@@ -140,7 +158,8 @@ function mapVideoData(data: BilibiliVideoData): Track | null {
         viewCount: data.stat?.view,
         bvid: bvid || undefined,
         aid,
- cid,
+        cid,
+        parts: mapBilibiliParts(data.pages),
         webUrl: bvid
             ? `https://www.bilibili.com/video/${bvid}`
             : aid != null

@@ -12,6 +12,8 @@ type CoverProps = {
     src: string
     alt: string
     size?: "xs" | "sm" | "md" | "lg" | "xl"
+    /** xl 的宽高比：音乐封面用方形，B 站视频封面用 4:3 */
+    ratio?: "square" | "video"
     className?: string
     /** Above-the-fold artwork should bypass lazy loading */
     eager?: boolean
@@ -25,6 +27,8 @@ const SIZE_CLASS = {
     xl: "aspect-square w-full rounded-[14px]",
 } as const
 
+const XL_VIDEO_CLASS = "aspect-[4/3] w-full rounded-[14px]"
+
 const SIZE_PX = {
     xs: { width: 36, height: 36 },
     sm: { width: 40, height: 40 },
@@ -34,7 +38,14 @@ const SIZE_PX = {
 } as const
 
 // memo：src/alt/size/className 均为稳定字符串 props，父组件高频重渲（如播放条 200ms tick）时整棵跳过
-const Cover = memo(function Cover({ src, alt, size = "md", className, eager = false }: CoverProps) {
+const Cover = memo(function Cover({
+    src,
+    alt,
+    size = "md",
+    ratio = "square",
+    className,
+    eager = false,
+}: CoverProps) {
     const [failed, setFailed] = useState(false)
     // 远程封面透明升级为本地缓存（xs/sm/md 用缩略图，lg/xl 用原图）
     const kind = size === "lg" || size === "xl" ? "original" : "thumbnail"
@@ -47,6 +58,8 @@ const Cover = memo(function Cover({ src, alt, size = "md", className, eager = fa
     const imageSrc = resolvedSrc
     const showImage = Boolean(src && imageSrc) && !failed
     const px = SIZE_PX[size]
+    const sizeClass =
+        ratio === "video" && size === "xl" ? XL_VIDEO_CLASS : SIZE_CLASS[size]
 
     // 本地缓存文件被清理后索引残留失效路径会在这里炸出 404：
     // 远程封面剔除索引条目并回源重下；本地封面（asset 路径）触发
@@ -68,7 +81,7 @@ const Cover = memo(function Cover({ src, alt, size = "md", className, eager = fa
         <div
             className={cn(
                 "apple-card-shadow relative shrink-0 overflow-hidden bg-gradient-to-br from-muted to-secondary ring-1 ring-border",
-                SIZE_CLASS[size],
+                sizeClass,
                 className,
             )}
         >

@@ -909,6 +909,11 @@ function FullPlayer({ open, onClose }: FullPlayerProps) {
                                             src={displayCover}
                                             alt={displayTrack.title}
                                             size="xl"
+                                            ratio={
+                                                displayTrack.source === "bilibili"
+                                                    ? "video"
+                                                    : "square"
+                                            }
                                             className={cn(
                                                 "rounded-[28px] shadow-[var(--shadow-float)]",
                                                 "ring-1 ring-white/20 dark:ring-white/10",
@@ -960,6 +965,11 @@ function FullPlayer({ open, onClose }: FullPlayerProps) {
                                                         src={displayCover}
                                                         alt={displayTrack.title}
                                                         size="xl"
+                                                        ratio={
+                                                            displayTrack.source === "bilibili"
+                                                                ? "video"
+                                                                : "square"
+                                                        }
                                                         className={cn(
                                                             "rounded-[32px] shadow-[var(--shadow-cover)]",
                                                             "ring-1 ring-white/20 dark:ring-white/10",
@@ -999,6 +1009,11 @@ function FullPlayer({ open, onClose }: FullPlayerProps) {
                                                 src={displayCover}
                                                 alt={displayTrack.title}
                                                 size="xl"
+                                            ratio={
+                                                displayTrack.source === "bilibili"
+                                                    ? "video"
+                                                    : "square"
+                                            }
                                                 className={cn(
                                                     "rounded-[32px] shadow-[var(--shadow-cover)]",
                                                     "ring-1 ring-white/20 dark:ring-white/10",

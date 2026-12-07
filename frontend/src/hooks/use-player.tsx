@@ -13,6 +13,10 @@ import { hasAndroidAudio } from "@/lib/android/native-bridge"
 import { recordPlaySessionEnd, startPlaySession } from "@/lib/db/play-stats"
 import { fileStemFromPath, stripExtension } from "@/lib/local/audio-formats"
 import { LOCAL_LIBRARY_EVENT } from "@/lib/local/library-store"
+import {
+    nextBilibiliPart,
+    requestBilibiliPart,
+} from "@/lib/bilibili/parts"
 import { resolvePlayableUrl } from "@/lib/music/resolve-url"
 import { getNeteaseQualityBr } from "@/lib/netease/quality"
 import { guardNetEaseSession } from "@/lib/netease/session-guard"
@@ -808,6 +812,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
                     isPlayingRef.current = true
                     setIsPlaying(true)
                     return
+                }
+                // 哔哩哔哩多 P 视频：先在同一视频内接下一段，再考虑切队列，
+                // 否则 P1 播完会直接跳到队列里的另一个视频
+                const current = queueRef.current[indexRef.current] ?? null
+                if (current?.source === "bilibili") {
+                    const nextPart = nextBilibiliPart(current)
+                    if (nextPart !== null) {
+                        requestBilibiliPart(current.id, nextPart)
+                        beginSession(current)
+                        loadedTrackIdRef.current = null
+                        setReloadNonce((n) => n + 1)
+                        isPlayingRef.current = true
+                        setIsPlaying(true)
+                        return
+                    }
                 }
                 advance(1)
             },

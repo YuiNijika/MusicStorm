@@ -1,0 +1,798 @@
+/* 桌面外壳层：与 XBase launcher 对齐的「浮动侧栏 + 独立主面板」结构。
+ * 只负责分割、底色与密度；配色全部取自主题 token，深浅色与六套主题自动跟随。 */
+
+:root {
+    --chrome-window: color-mix(in srgb, var(--background) 82%, #000);
+    --chrome-sidebar: color-mix(in srgb, var(--background) 92%, #fff 8%);
+    --chrome-stage: color-mix(in srgb, var(--background) 96%, #fff 4%);
+    --chrome-border: color-mix(in srgb, var(--foreground) 9%, transparent);
+    --chrome-border-strong: color-mix(in srgb, var(--foreground) 15%, transparent);
+    --chrome-fill: color-mix(in srgb, var(--foreground) 5%, transparent);
+    --chrome-fill-hover: color-mix(in srgb, var(--foreground) 8%, transparent);
+    --chrome-fill-active: color-mix(in srgb, var(--foreground) 10%, transparent);
+    --chrome-faint: color-mix(in srgb, var(--muted-foreground) 74%, transparent);
+    --chrome-gap: 8px;
+    --chrome-radius: 14px;
+    --chrome-card-radius: 12px;
+    --chrome-titlebar: 38px;
+    --chrome-rail-width: 244px;
+    --chrome-rail-compact: 76px;
+}
+
+html:not(.dark) {
+    --chrome-window: color-mix(in srgb, var(--background) 94%, #000);
+    --chrome-sidebar: color-mix(in srgb, var(--background) 99%, #fff 1%);
+    --chrome-stage: #fff;
+    --chrome-border: color-mix(in srgb, var(--foreground) 10%, transparent);
+    --chrome-border-strong: color-mix(in srgb, var(--foreground) 17%, transparent);
+    --chrome-fill: color-mix(in srgb, var(--foreground) 4%, transparent);
+    --chrome-fill-hover: color-mix(in srgb, var(--foreground) 6%, transparent);
+    --chrome-fill-active: color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+
+/* 旧 WebView 不认 color-mix：外壳底色回退到主题原色，避免整层变透明 */
+@supports not (color: color-mix(in srgb, red, blue)) {
+    :root {
+        --chrome-window: var(--background);
+        --chrome-sidebar: var(--sidebar);
+        --chrome-stage: var(--background);
+        --chrome-border: var(--separator);
+        --chrome-border-strong: var(--separator);
+        --chrome-fill: var(--surface-fill);
+        --chrome-fill-hover: var(--surface-fill-hover);
+        --chrome-fill-active: var(--surface-fill-pressed);
+        --chrome-faint: var(--muted-foreground);
+    }
+}
+
+/* 主题风格决定外壳圆角：像素/Windows 风保持直角，Material 收敛到 12px */
+html[data-theme-style="minecraft"],
+html[data-theme-style="windows"] {
+    --chrome-radius: 4px;
+    --chrome-card-radius: 4px;
+    --chrome-gap: 6px;
+}
+
+html[data-theme-style="material"] {
+    --chrome-radius: 12px;
+}
+
+/* ---------- 窗口骨架 ---------- */
+
+.app-root {
+    background: var(--chrome-window);
+}
+
+.app-body {
+    display: flex;
+    flex: 1;
+    gap: var(--chrome-gap);
+    min-height: 0;
+    padding: 0 var(--chrome-gap) var(--chrome-gap);
+    overflow: hidden;
+}
+
+.app-stage {
+    position: relative;
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: var(--chrome-radius);
+    background: var(--chrome-stage);
+}
+
+/* ---------- 顶栏 ---------- */
+
+.app-titlebar-slot {
+    flex: 0 0 var(--chrome-titlebar);
+}
+
+.app-title-bar {
+    height: var(--chrome-titlebar);
+    background: transparent;
+}
+
+.app-titlebar-inner {
+    position: relative;
+    display: flex;
+    height: 100%;
+    align-items: center;
+    gap: 8px;
+    padding: 0 8px 0 12px;
+}
+
+.app-titlebar-left {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+}
+
+/* MAC 样式品牌居中：绝对居中不受两侧宽度影响，整块不拦截拖拽 */
+.app-titlebar-center {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    display: flex;
+    max-width: 46%;
+    height: 100%;
+    align-items: center;
+    gap: 8px;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+.app-titlebar-center .app-brand-name-row button {
+    pointer-events: auto;
+}
+
+.app-brand-copy.is-centered {
+    justify-items: center;
+    text-align: center;
+}
+
+.app-brand-copy.is-centered .app-brand-name-row {
+    justify-content: center;
+}
+
+.app-brand {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    padding-right: 6px;
+}
+
+.app-brand-mark {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    border-radius: 5px;
+}
+
+.app-brand-copy {
+    display: grid;
+    min-width: 0;
+    gap: 1px;
+    line-height: 1.15;
+}
+
+.app-brand-name {
+    overflow: hidden;
+    color: var(--foreground);
+    font-size: 12.5px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.app-brand-name-row {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 5px;
+}
+
+.app-brand-sub {
+    overflow: hidden;
+    color: var(--chrome-faint);
+    font-size: 9.5px;
+    letter-spacing: 0.04em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.app-titlebar-drag {
+    display: flex;
+    flex: 1;
+    height: 100%;
+    min-width: 0;
+    align-items: center;
+    justify-content: center;
+    cursor: default;
+    user-select: none;
+}
+
+.app-titlebar-kicker {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--chrome-faint);
+    font-size: 9px;
+    font-weight: 600;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    white-space: nowrap;
+}
+
+.app-titlebar-kicker b {
+    color: var(--primary);
+    font-weight: 600;
+}
+
+.app-titlebar-kicker i {
+    width: 14px;
+    height: 1px;
+    background: var(--chrome-border-strong);
+}
+
+.app-titlebar-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    margin-left: auto;
+}
+
+.app-chrome-button {
+    display: grid;
+    width: 30px;
+    height: 28px;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-foreground);
+    transition:
+        background-color 120ms var(--ease-press),
+        color 120ms var(--ease-press);
+}
+
+.app-chrome-button:hover {
+    background: var(--chrome-fill-hover);
+    color: var(--foreground);
+}
+
+.app-chrome-button:active {
+    background: var(--chrome-fill-active);
+}
+
+.app-window-controls {
+    display: flex;
+    align-items: center;
+    margin-left: 4px;
+}
+
+.app-window-button {
+    display: grid;
+    width: 34px;
+    height: 28px;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-foreground);
+    transition:
+        background-color 120ms var(--ease-press),
+        color 120ms var(--ease-press);
+}
+
+.app-window-button:hover {
+    background: var(--chrome-fill-hover);
+    color: var(--foreground);
+}
+
+.app-window-button[data-danger="true"]:hover {
+    background: #d93d62;
+    color: #fff;
+}
+
+/* ---------- 侧栏 ---------- */
+
+.app-rail {
+    display: flex;
+    width: var(--chrome-rail-width);
+    flex: 0 0 var(--chrome-rail-width);
+    flex-direction: column;
+    min-height: 0;
+    padding: 10px;
+    border-radius: var(--chrome-radius);
+    background: var(--chrome-sidebar);
+}
+
+.app-rail--compact {
+    width: var(--chrome-rail-compact);
+    flex-basis: var(--chrome-rail-compact);
+    align-items: center;
+    padding: 8px 8px 10px;
+}
+
+.app-rail-nav {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.app-rail-nav::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+}
+
+.app-rail-section {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 8px 8px 10px;
+    color: var(--chrome-faint);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.app-rail-section em {
+    font-style: normal;
+    font-weight: 500;
+}
+
+/* 收起/展开侧栏：只在侧栏内出现的迷你按钮，不抢导航视觉 */
+.app-rail-mini {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    flex: none;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-foreground);
+    transition:
+        background-color 130ms var(--ease-press),
+        color 130ms var(--ease-press);
+}
+
+.app-rail-mini:hover {
+    background: var(--chrome-fill);
+    color: var(--foreground);
+}
+
+.app-rail-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    padding: 0 0 6px;
+}
+
+.app-rail--compact .app-rail-mini {
+    width: 30px;
+    height: 24px;
+    border-radius: 7px;
+}
+
+/* 窄栏工作区指示点：跟随品牌色，替代被省略的文字 */
+.app-mode-toggle {
+    position: relative;
+}
+
+.app-mode-dot {
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    box-shadow: 0 0 0 2px var(--chrome-sidebar);
+}
+
+.app-mode-toggle[data-mode="netease"] .app-mode-dot {
+    background: var(--brand-netease);
+}
+
+.app-mode-toggle[data-mode="bilibili"] .app-mode-dot {
+    background: var(--brand-bilibili);
+}
+
+.app-rail-item {
+    display: flex;
+    width: 100%;
+    height: 32px;
+    flex: none;
+    align-items: center;
+    gap: 10px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 13px;
+    text-align: left;
+    transition:
+        background-color 130ms var(--ease-press),
+        color 130ms var(--ease-press);
+}
+
+.app-rail-item:hover {
+    background: var(--chrome-fill);
+    color: var(--foreground);
+}
+
+.app-rail-item[data-active="true"] {
+    background: var(--chrome-fill-active);
+    color: var(--foreground);
+}
+
+.app-rail-item svg {
+    flex: none;
+    opacity: 0.86;
+}
+
+.app-rail-item[data-active="true"] svg {
+    opacity: 1;
+}
+
+.app-rail-copy {
+    display: grid;
+    min-width: 0;
+    gap: 1px;
+    line-height: 1.2;
+}
+
+.app-rail-copy-title {
+    overflow: hidden;
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.app-rail-copy-desc {
+    overflow: hidden;
+    color: var(--chrome-faint);
+    font-size: 10.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.app-rail-item[data-active="true"] .app-rail-copy-desc {
+    color: var(--muted-foreground);
+}
+
+/* 紧凑栏：图标 + 单行标签，行高与经典栏保持同一密度 */
+.app-rail--compact .app-rail-nav {
+    align-items: center;
+    gap: 2px;
+}
+
+.app-rail--compact .app-rail-item {
+    width: 60px;
+    height: 48px;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    padding: 0;
+    text-align: center;
+}
+
+.app-rail--compact .app-rail-item svg {
+    width: 19px;
+    height: 19px;
+}
+
+.app-rail--compact .app-rail-label {
+    font-size: 10.5px;
+    font-weight: 500;
+    line-height: 1;
+    letter-spacing: 0.01em;
+}
+
+.app-rail-foot {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 8px;
+    margin-top: 8px;
+    border-top: 1px solid var(--chrome-border);
+}
+
+.app-rail--compact .app-rail-foot {
+    width: 100%;
+    align-items: center;
+}
+
+/* 工作区分组的小标题：说明这组开关换的是整块内容，而不是外观 */
+.app-rail-hint {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 2px 2px 5px;
+    color: var(--muted-foreground);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+
+.app-rail-hint em {
+    font-style: normal;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0;
+    opacity: 0.78;
+}
+
+/* 侧栏功能项的右侧状态值（如「外观 · 深色」） */
+.app-rail-item-state {
+    margin-left: auto;
+    flex: none;
+    color: var(--chrome-faint);
+    font-size: 11px;
+    font-weight: 500;
+}
+
+.app-rail-tool {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    flex: none;
+    place-items: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted-foreground);
+    transition:
+        background-color 130ms var(--ease-press),
+        color 130ms var(--ease-press);
+}
+
+.app-rail-tool:hover {
+    background: var(--chrome-fill);
+    color: var(--foreground);
+}
+
+.app-rail-tool[data-active="true"] {
+    background: var(--chrome-fill-active);
+    color: var(--foreground);
+}
+
+.app-rail-account {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    align-items: center;
+    gap: 9px;
+    padding: 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--foreground);
+    text-align: left;
+    transition: background-color 130ms var(--ease-press);
+}
+
+.app-rail-account:hover {
+    background: var(--chrome-fill);
+}
+
+.app-rail-avatar {
+    width: 24px;
+    height: 24px;
+    flex: none;
+    border-radius: 999px;
+    object-fit: cover;
+}
+
+.app-rail-avatar-fallback {
+    display: grid;
+    width: 24px;
+    height: 24px;
+    flex: none;
+    place-items: center;
+    border-radius: 999px;
+    background: var(--chrome-fill);
+    color: var(--muted-foreground);
+}
+
+.app-rail--compact .app-rail-account {
+    width: 40px;
+    justify-content: center;
+    padding: 6px 0;
+}
+
+/* 模式切换：分段控件，选中项用面板底色浮起（此前两个按钮没有任何选中态） */
+.app-mode-switch {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--chrome-fill);
+}
+
+.app-mode-switch button {
+    display: flex;
+    height: 26px;
+    min-width: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--muted-foreground);
+    font-size: 11px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+        background-color 130ms var(--ease-press),
+        color 130ms var(--ease-press);
+}
+
+.app-mode-switch button:hover {
+    color: var(--foreground);
+}
+
+.app-mode-switch button[aria-pressed="true"] {
+    background: var(--chrome-stage);
+    color: var(--foreground);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 14%);
+}
+
+/* ---------- 主内容 ---------- */
+
+.page-content-host {
+    flex: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.app-stage-inner {
+    width: 100%;
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 26px 40px 48px;
+}
+
+@media (max-width: 1100px) {
+    .app-stage-inner {
+        padding: 20px 24px 40px;
+    }
+}
+
+/* 网页版提示条与移动端导航并入主面板，不再是横穿窗口的独立横条 */
+.app-stage .download-banner {
+    flex: none;
+    border-bottom: 1px solid var(--chrome-border);
+    background: color-mix(in srgb, var(--chrome-stage) 92%, var(--foreground) 3%);
+    color: var(--foreground);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+.app-stage .mobile-nav-bar {
+    flex: none;
+    background: color-mix(in srgb, var(--chrome-stage) 92%, var(--foreground) 4%);
+}
+
+/* 移动端导航里的模式按钮沿用 36px 圆形，与旁边的调色板按钮同尺寸 */
+.app-stage .mobile-nav-bar .app-rail-tool {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+}
+
+/* 播放条归属主面板：去掉横穿窗口的分割线，改为面板内分隔 */
+.app-stage .material-player {
+    border-top: 0;
+    background: color-mix(in srgb, var(--chrome-stage) 88%, var(--foreground) 5%);
+    box-shadow: 0 -1px 0 var(--chrome-border);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
+/* 面板类容器跟随外壳收紧圆角：20px 的胶囊感与 launcher 的方正面板语言冲突 */
+.app-stage-inner :where(.material-panel, .material-surface, .apple-list-surface) {
+    border-radius: var(--chrome-card-radius);
+}
+
+/* 搜索/表单输入同样是面板语言的一部分，统一到 10px */
+.app-stage-inner :where(.material-field) {
+    border-radius: 10px;
+}
+
+/* ---------- 移动端：整窗满铺，不做浮动分卡 ---------- */
+
+@media (max-width: 767px) {
+    .app-body {
+        gap: 0;
+        padding: 0;
+    }
+
+    /* 移动端不渲染侧栏：.app-rail 的 display 由外壳层接管，必须显式关掉 */
+    .app-rail {
+        display: none;
+    }
+
+    .app-stage {
+        border-radius: 0;
+    }
+
+    .app-stage-inner {
+        padding: 16px 16px 32px;
+    }
+
+    .app-titlebar-slot {
+        flex-basis: 0;
+    }
+}
+
+/* ---------- 减少透明度 / 低性能模式：底色改实心 ---------- */
+
+@media (prefers-reduced-transparency: reduce) {
+    :root {
+        --chrome-window: var(--background);
+        --chrome-sidebar: color-mix(in srgb, var(--background) 94%, var(--foreground) 6%);
+        --chrome-stage: color-mix(in srgb, var(--background) 97%, var(--foreground) 3%);
+    }
+}
+
+html.glass-disabled {
+    --chrome-window: var(--background);
+    --chrome-sidebar: color-mix(in srgb, var(--background) 94%, var(--foreground) 6%);
+    --chrome-stage: color-mix(in srgb, var(--background) 97%, var(--foreground) 3%);
+}
+
+/* ---------- 页级排版：更接近 launcher 的克制字号 ---------- */
+
+.page-title-block {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--chrome-border);
+}
+
+.page-title-block h1 {
+    margin: 0;
+    color: var(--foreground);
+    font-family: var(--font-heading);
+    font-size: clamp(1.5rem, 2.1vw, 1.9rem);
+    font-weight: 600;
+    letter-spacing: -0.035em;
+    line-height: 1.1;
+}
+
+.page-title-block p {
+    margin: 4px 0 0;
+    color: var(--muted-foreground);
+    font-size: 12.5px;
+    line-height: 1.5;
+}
+
+.section-heading {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 2px;
+}
+
+.section-heading h2 {
+    margin: 0;
+    color: var(--foreground);
+    font-family: var(--font-heading);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+}
+
+.section-heading p {
+    margin: 3px 0 0;
+    color: var(--muted-foreground);
+    font-size: 12px;
+    line-height: 1.45;
+}

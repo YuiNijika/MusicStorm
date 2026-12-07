@@ -978,7 +978,7 @@ function LocalWebPage() {
     return (
         <div ref={gridRef} className="space-y-7 pb-4">
             <PageTitle
-                title="资料库"
+                title="本地音乐"
                 subtitle={isEmpty ? "导入本机音乐，自动按艺人 / 专辑归组" : subtitle}
                 trailing={
                     <DropdownMenu>

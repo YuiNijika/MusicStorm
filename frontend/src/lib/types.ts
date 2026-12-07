@@ -1,5 +1,13 @@
 export type MusicSource = "local" | "netease" | "bilibili"
 
+/** 哔哩哔哩分 P：多 P 视频按 cid 逐段播放 */
+export type TrackPart = {
+    cid: number
+    page: number
+    part: string
+    durationMs: number
+}
+
 export type TrackArtist = {
     id: string
     name: string
@@ -39,6 +47,8 @@ export type Track = {
     aid?: number
     /** 哔哩哔哩分集号 */
     cid?: number
+    /** 哔哩哔哩分 P 列表；多 P 视频靠它在同一视频内接续播放 */
+    parts?: TrackPart[]
     /** 哔哩哔哩音频流编号 */
     audioId?: number
     /** 视频原始页面 */

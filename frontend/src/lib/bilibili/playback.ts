@@ -7,6 +7,12 @@ import {
  type BilibiliDash,
  type BilibiliPlayData,
 } from "@/lib/bilibili/api"
+import { mapBilibiliParts } from "@/lib/bilibili/map"
+import {
+    rememberBilibiliParts,
+    setActiveBilibiliPart,
+    takeBilibiliPart,
+} from "@/lib/bilibili/parts"
 import type { Track } from "@/lib/types"
 import { isWebMode } from "@/lib/web-mode"
 import { getApiSettings } from "@/lib/netease/api-settings"
@@ -158,31 +164,51 @@ function pickAudioStream(input: {
 async function resolveBilibiliAudio(
  track: Track,
 ): Promise<BilibiliResolvedAudio> {
+ // 多 P 视频接续播放时，这里拿到的是「下一段」的序号；普通起播恒为 0
+ const partIndex = takeBilibiliPart(track.id)
+ let parts = track.parts ?? []
  let resolvedTrack = track
  if (!resolvedTrack.cid) {
  const data = await fetchBilibiliVideo({
  bvid: track.bvid,
  aid: track.aid,
  })
- const cid = data.cid ?? data.pages?.[0]?.cid
+ parts = mapBilibiliParts(data.pages) ?? []
+ rememberBilibiliParts(track.id, parts)
+ const targetPart = parts[partIndex]
+ const cid = targetPart?.cid ?? data.cid ?? data.pages?.[0]?.cid
  const bvid = data.bvid ?? track.bvid
  if (!cid || !bvid) {
  throw new Error("无法获取视频分集信息")
  }
  const pageDuration =
- data.pages && data.pages.length >1
+ targetPart?.durationMs ||
+ (data.pages && data.pages.length >1
  ? data.pages[0]?.duration
- : undefined
+ : undefined)
  resolvedTrack = {
  ...track,
  bvid,
  aid: data.aid ?? track.aid,
  cid,
+ parts: parts.length >1 ? parts : track.parts,
  durationMs:
+ targetPart?.durationMs ||
  track.durationMs ||
  (pageDuration ?? data.duration ??0) *1000,
  }
+ } else {
+ rememberBilibiliParts(track.id, parts)
+ const targetPart = parts[partIndex]
+ if (targetPart && targetPart.cid !== resolvedTrack.cid) {
+ resolvedTrack = {
+ ...resolvedTrack,
+ cid: targetPart.cid,
+ durationMs: targetPart.durationMs || resolvedTrack.durationMs,
  }
+ }
+ }
+ setActiveBilibiliPart(track.id, partIndex)
  if (!resolvedTrack.bvid || !resolvedTrack.cid) {
  throw new Error("缺少视频编号，无法解析音频")
  }

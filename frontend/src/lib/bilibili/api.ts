@@ -93,7 +93,7 @@ type BilibiliSeriesArchivesData = {
  }
 }
 
-type BilibiliPage = {
+export type BilibiliPage = {
     cid?: number
     page?: number
     part?: string

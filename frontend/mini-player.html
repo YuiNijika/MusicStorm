@@ -5,6 +5,57 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>MusicStorm Mini Player</title>
     <style>
+      /* 与桌面歌词共用同一套语义变量，预设只换值，布局不跟着变 */
+      :root {
+        --page-bg: #0b0b0d;
+        --panel-bg: linear-gradient(180deg, #1d1d21 0%, #141417 100%);
+        --panel-border: rgba(255, 255, 255, 0.09);
+        --panel-radius: 16px;
+        --fg: #ffffff;
+        --muted: rgba(255, 255, 255, 0.46);
+        --fill: rgba(255, 255, 255, 0.1);
+        --fill-hover: rgba(255, 255, 255, 0.18);
+        --play-bg: #ffffff;
+        --play-fg: #111114;
+        --cover-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+      }
+
+      [data-widget-theme="light"] {
+        --page-bg: #e9e9ee;
+        --panel-bg: linear-gradient(180deg, #ffffff 0%, #f1f1f5 100%);
+        --panel-border: rgba(0, 0, 0, 0.08);
+        --fg: #12121a;
+        --muted: rgba(18, 18, 26, 0.52);
+        --fill: rgba(18, 18, 26, 0.07);
+        --fill-hover: rgba(18, 18, 26, 0.13);
+        --play-bg: #12121a;
+        --play-fg: #ffffff;
+        --cover-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
+      }
+
+      [data-widget-theme="ink"] {
+        --page-bg: #000000;
+        --panel-bg: linear-gradient(180deg, #070708 0%, #000000 100%);
+        --panel-border: rgba(255, 255, 255, 0.06);
+        --muted: rgba(255, 255, 255, 0.42);
+        --fill: rgba(255, 255, 255, 0.08);
+        --fill-hover: rgba(255, 255, 255, 0.15);
+      }
+
+      [data-widget-theme="aurora"] {
+        --page-bg: #0b0b0d;
+        --panel-bg: linear-gradient(
+          160deg,
+          #2b2144 0%,
+          #16233c 52%,
+          #101821 100%
+        );
+        --panel-border: rgba(255, 255, 255, 0.13);
+        --muted: rgba(255, 255, 255, 0.5);
+        --fill: rgba(255, 255, 255, 0.12);
+        --fill-hover: rgba(255, 255, 255, 0.2);
+      }
+
       * {
         margin: 0;
         padding: 0;
@@ -15,66 +66,207 @@
         width: 100%;
         height: 100%;
         overflow: hidden;
-        background: transparent;
+        background: var(--page-bg);
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+        color: var(--fg);
         user-select: none;
       }
 
       #root {
         width: 100%;
         height: 100%;
-        display: flex;
-        align-items: center;
-        background: rgba(24, 24, 28, 0.92);
-        border-radius: 14px;
-        border: 1px solid rgba(255, 255, 255, 0.08);
-        box-shadow:
-          inset 0 1px 0 rgba(255, 255, 255, 0.08),
-          0 12px 32px rgba(0, 0, 0, 0.24);
-        backdrop-filter: blur(20px) saturate(160%);
-        -webkit-backdrop-filter: blur(20px) saturate(160%);
+        position: relative;
+        background: var(--panel-bg);
+        border: 1px solid var(--panel-border);
+        border-radius: var(--panel-radius);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
       }
 
-      #root button {
+      .mp-root {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        height: 100%;
+        padding: 0 14px;
+      }
+
+      .mp-cover {
+        flex: none;
+        width: 72px;
+        height: 72px;
+        border-radius: 12px;
+        overflow: hidden;
+        background: var(--fill);
+        box-shadow: 0 0 0 1px var(--panel-border), var(--cover-shadow);
+      }
+
+      .mp-cover img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+      }
+
+      .mp-meta {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        padding-right: 14px;
+      }
+
+      .mp-title {
+        font-size: 13.5px;
+        font-weight: 600;
+        letter-spacing: 0.005em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .mp-artist {
+        font-size: 11.5px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .mp-progress {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 3px;
+      }
+
+      .mp-time {
+        font-size: 10px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        flex: none;
+        min-width: 26px;
+      }
+
+      .mp-time:last-child {
+        text-align: right;
+      }
+
+      .mp-track {
+        flex: 1;
+        height: 14px;
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+        border-radius: 999px;
         outline: none;
+      }
+
+      .mp-rail {
+        width: 100%;
+        height: 3px;
+        border-radius: 999px;
+        background: var(--fill);
+        overflow: hidden;
+      }
+
+      .mp-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: var(--fg);
+        box-shadow: 0 0 8px color-mix(in srgb, var(--fg) 45%, transparent);
+      }
+
+      .mp-controls {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .mp-btn {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        border: 0;
+        border-radius: 50%;
+        background: var(--fill);
+        color: var(--fg);
+        cursor: pointer;
         transition:
           background-color 140ms cubic-bezier(0.25, 0.46, 0.45, 0.94),
-          filter 140ms cubic-bezier(0.25, 0.46, 0.45, 0.94),
           transform 100ms cubic-bezier(0.25, 0.46, 0.45, 0.94);
       }
 
-      #root button:hover {
-        filter: brightness(1.14);
+      .mp-btn:hover {
+        background: var(--fill-hover);
       }
 
-      #root button:active {
+      .mp-btn:active {
         transform: scale(0.94);
       }
 
-      #root button:focus-visible,
+      .mp-play {
+        width: 34px;
+        height: 34px;
+        background: var(--play-bg);
+        color: var(--play-fg);
+      }
+
+      .mp-play:hover {
+        background: var(--play-bg);
+        filter: brightness(1.08);
+      }
+
+      .mp-close {
+        position: absolute;
+        top: 6px;
+        right: 8px;
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+        opacity: 0.55;
+        transition:
+          opacity 140ms ease-out,
+          background-color 140ms ease-out,
+          color 140ms ease-out;
+      }
+
+      .mp-close:hover {
+        opacity: 1;
+        background: var(--fill-hover);
+        color: var(--fg);
+      }
+
+      .mp-close:active {
+        transform: scale(0.92);
+      }
+
+      button:focus-visible,
       [role="slider"]:focus-visible {
-        outline: 2px solid rgba(255, 255, 255, 0.88);
+        outline: 2px solid color-mix(in srgb, var(--fg) 80%, transparent);
         outline-offset: 2px;
       }
 
       @media (prefers-reduced-motion: reduce) {
-        #root button {
+        .mp-btn,
+        .mp-close {
           transition-duration: 1ms;
-        }
-      }
-
-      @media (prefers-reduced-transparency: reduce) {
-        #root {
-          background: #18181c;
-          backdrop-filter: none;
-          -webkit-backdrop-filter: none;
         }
       }
     </style>
   </head>
   <body>
     <div id="root">
-      <div id="placeholder" style="width: 100%; text-align: center; color: rgba(255, 255, 255, 0.6); font-size: 13px;">
+      <div class="mp-root" style="color: var(--muted); font-size: 13px; justify-content: center;">
         播放歌曲后显示
       </div>
     </div>

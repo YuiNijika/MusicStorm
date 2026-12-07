@@ -58,6 +58,7 @@ import { useNeteaseSession } from "@/hooks/use-netease-session"
 import { usePlayer } from "@/hooks/use-player"
 import { formatDuration } from "@/lib/format"
 import { pickCoverImage } from "@/lib/local/cover"
+import { NeteaseLyricMatchDialog } from "@/components/music/netease-lyric-match-dialog"
 import { applyNeteaseMetadata } from "@/lib/local/netease-metadata"
 import {
     LYRIC_OVERRIDE_EVENT,
@@ -72,7 +73,7 @@ import {
     setCoverOverride,
 } from "@/lib/music/cover-overrides"
 import {
-    downloadNeteaseTrack,
+    downloadTrack,
     overrideTrackLyric,
     removeTracksFromPlaylist,
 } from "@/lib/netease/track-actions"
@@ -135,6 +136,7 @@ const TrackRow = memo(function TrackRow({
     const { playNext, addToQueue } = usePlayer()
     const [, setOverrideTick] = useState(0)
     const [lyricEditOpen, setLyricEditOpen] = useState(false)
+    const [lyricMatchOpen, setLyricMatchOpen] = useState(false)
     const [addToPlaylistOpen, setAddToPlaylistOpen] = useState(false)
 
     const isNetease = track.source === "netease"
@@ -235,7 +237,7 @@ const isBilibili = track.source === "bilibili"
 
     async function handleDownload() {
         try {
-            await downloadNeteaseTrack(track)
+            await downloadTrack(track)
         } catch (error) {
             notifyError("下载失败", {
                 description: error instanceof Error ? error.message : "请重试",
@@ -734,28 +736,26 @@ const isBilibili = track.source === "bilibili"
                                 打开所在文件夹
                             </DropdownMenuItem>
                         ) : null}
-                        {isNetease ? (
+                        {isNetease || isBilibili ? (
                             <DropdownMenuItem onClick={() => void handleDownload()}>
                                 <Download />
                                 下载歌曲
                             </DropdownMenuItem>
                         ) : null}
- {!isBilibili ? (
- <>
- <DropdownMenuItem
- onClick={() => setLyricEditOpen(true)}
- >
- <Pencil />
-编辑歌词
- </DropdownMenuItem>
- <DropdownMenuItem
- onClick={() => void handleOverrideLyric()}
- >
- <FilePlus2 />
- {isLocal ? "更换歌词" : "覆盖歌词"}
- </DropdownMenuItem>
- </>
- ) : null}
+                        <DropdownMenuItem onClick={() => setLyricEditOpen(true)}>
+                            <Pencil />
+                            编辑歌词
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                            onClick={() => setLyricMatchOpen(true)}
+                        >
+                            <CloudDownload />
+                            从网易云匹配歌词
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => void handleOverrideLyric()}>
+                            <FilePlus2 />
+                            {isLocal ? "更换歌词" : "覆盖歌词"}
+                        </DropdownMenuItem>
                         {hasLyricOverride ? (
                             <DropdownMenuItem onClick={handleClearLyric}>
                                 <Eraser />
@@ -858,7 +858,7 @@ const isBilibili = track.source === "bilibili"
                         </ContextMenuItem>
                     </>
                 ) : null}
-                {isNetease ? (
+                {isNetease || isBilibili ? (
                     <ContextMenuItem onClick={() => void handleDownload()}>
                         <Download />
                         下载歌曲
@@ -871,18 +871,18 @@ const isBilibili = track.source === "bilibili"
                     </ContextMenuItem>
                 ) : null}
                 <ContextMenuSeparator />
- {!isBilibili ? (
- <>
- <ContextMenuItem onClick={() => setLyricEditOpen(true)}>
- <Pencil />
-编辑歌词
- </ContextMenuItem>
- <ContextMenuItem onClick={() => void handleOverrideLyric()}>
- <FilePlus2 />
- {isLocal ? "更换歌词" : "覆盖歌词"}
- </ContextMenuItem>
- </>
- ) : null}
+                <ContextMenuItem onClick={() => setLyricEditOpen(true)}>
+                    <Pencil />
+                    编辑歌词
+                </ContextMenuItem>
+                <ContextMenuItem onClick={() => setLyricMatchOpen(true)}>
+                    <CloudDownload />
+                    从网易云匹配歌词
+                </ContextMenuItem>
+                <ContextMenuItem onClick={() => void handleOverrideLyric()}>
+                    <FilePlus2 />
+                    {isLocal ? "更换歌词" : "覆盖歌词"}
+                </ContextMenuItem>
                 {hasLyricOverride ? (
                     <ContextMenuItem onClick={handleClearLyric}>
                         <Eraser />
@@ -940,6 +940,12 @@ const isBilibili = track.source === "bilibili"
             track={track}
             open={lyricEditOpen}
             onOpenChange={setLyricEditOpen}
+        />
+
+        <NeteaseLyricMatchDialog
+            track={track}
+            open={lyricMatchOpen}
+            onOpenChange={setLyricMatchOpen}
         />
 
         <AddToPlaylistDialog

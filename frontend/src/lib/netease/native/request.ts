@@ -332,8 +332,18 @@ function parseProxyBody<T>(path: string, response: ProxyResponse): T {
         typeof parsed === "object"
     ) {
         const bodyObj = parsed as Record<string, unknown>
-        if (bodyObj.cookie == null) {
-            bodyObj.cookie = response.cookies.join(";;")
+        const fromHeaders = response.cookies.join(";;")
+        const bodyCookie =
+            typeof bodyObj.cookie === "string" ? bodyObj.cookie : null
+        if (bodyCookie == null) {
+            bodyObj.cookie = fromHeaders
+        } else if (
+            // 上游 body 里的 cookie 可能只有设备标识，真正的登录态在 Set-Cookie 里，
+            // 只保留 body 版本会丢 MUSIC_U
+            !/MUSIC_U=/.test(bodyCookie) &&
+            /MUSIC_U=/.test(fromHeaders)
+        ) {
+            bodyObj.cookie = `${bodyCookie};;${fromHeaders}`
         }
         const musicA = extractMusicA(response.cookies)
         if (musicA) {
@@ -359,4 +369,36 @@ function parseProxyBody<T>(path: string, response: ProxyResponse): T {
     return parsed as T
 }
 
-export { isTauriRuntime, nativeNeteaseRequest }
+type NativeHttpResult = {
+    status: number
+    body: string
+    cookies: string[]
+}
+
+/**
+ * 经宿主代理发一次 HTTP（桌面端专用）。
+ * 桌面 webview 的 fetch 受 CORS 约束，官方外部源不回 ACAO 时只能走这里；
+ * 顺带能拿到 Set-Cookie（宿主解析进 jar 后由插件回读）。
+ */
+async function nativeHttpRequest(input: {
+    url: string
+    method?: "GET" | "POST"
+    body?: string
+    cookie?: string
+    userAgent?: string
+    referer?: string
+}): Promise<NativeHttpResult> {
+    if (!isTauriRuntime()) {
+        throw new Error("宿主 HTTP 代理仅在桌面应用中可用")
+    }
+    return invoke<NativeHttpResult>("netease_http_request", {
+        url: input.url,
+        method: input.method ?? "GET",
+        body: input.body ?? "",
+        cookie: input.cookie ?? "",
+        userAgent: input.userAgent ?? null,
+        referer: input.referer ?? null,
+    })
+}
+
+export { isTauriRuntime, nativeHttpRequest, nativeNeteaseRequest }

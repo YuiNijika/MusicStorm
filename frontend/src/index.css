@@ -5,6 +5,8 @@
 @import "./App.css";
 @import "./Style.css";
 @import "./lib/theme/theme-styles.css";
+/* 外壳层最后加载：浮动侧栏 + 独立主面板的分割与底色覆盖基础材质 */
+@import "./lib/theme/shell.css";
 
 @custom-variant dark (&:is(.dark *));
 

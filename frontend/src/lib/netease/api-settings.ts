@@ -228,6 +228,20 @@ function getNeteaseBaseUrl(): string {
     return resolveEffectiveBaseUrl()
 }
 
+/**
+ * 外部源真实 HTTP 地址（忽略「内置 API」模式）。
+ * 内置模式 resolveEffectiveBaseUrl 返回 native:// 伪地址，登录类接口需要
+ * 一个真的能发请求的 base 时用这个。
+ */
+function getNeteaseExternalBaseUrl(): string {
+    const settings = readRaw()
+    if (settings.source === "custom") {
+        return normalizeUrl(settings.customUrl) || DEFAULT_BASE_URL
+    }
+    const preset = EXTERNAL_SOURCES.find((item) => item.id === settings.source)
+    return preset?.baseURL || DEFAULT_BASE_URL
+}
+
 function getBilibiliBaseUrl(): string {
     return readRaw().bilibiliBaseUrl || DEFAULT_BILIBILI_BASE_URL
 }
@@ -346,6 +360,7 @@ export {
     getApiPresetId,
     getApiSettings,
     getNeteaseBaseUrl,
+    getNeteaseExternalBaseUrl,
     getBilibiliBaseUrl,
     resolveEffectiveBaseUrl,
     setApiMode,
