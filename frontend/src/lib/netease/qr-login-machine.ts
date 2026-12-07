@@ -1,0 +1,219 @@
+// 二维码登录状态机。
+// 只做一件事：把「开始 / 轮询 / 过期重开 / 成功 / 停止」收敛成一个显式状态，
+// 并且保证任何时刻只有一条轮询链存在。React 只负责把状态渲染出来，
+// 不允许由 UI 的渲染时机反过来触发新的会话（那正是二维码被反复刷新的根源）。
+
+export type QrUiState =
+    | { kind: "idle" }
+    | { kind: "loading" }
+    | { kind: "waiting"; qrimg: string; hint: string }
+    | { kind: "error"; message: string }
+
+export type QrLoginSession = {
+    key: string
+    qrimg: string
+}
+
+export type QrLoginControllerOptions = {
+    createSession: () => Promise<QrLoginSession>
+    poll: (key: string) => Promise<number>
+    onSuccess: () => void | Promise<void>
+    onState: (state: QrUiState) => void
+    /** 轮询间隔，默认 2s */
+    intervalMs?: number
+    setTimeoutFn?: (handler: () => void, ms: number) => number
+    clearTimeoutFn?: (id: number) => void
+}
+
+export type QrLoginController = {
+    /** 打开扫码面板时调用；运行中或已完成时是空操作 */
+    start: () => void
+    /** 用户点「刷新二维码」；已完成（已登录）时不做事 */
+    refresh: () => void
+    /** 关掉面板/卸载：让所有在途请求作废 */
+    stop: () => void
+    /** 重置为初始状态，允许下一次 start 重新开始 */
+    reset: () => void
+    getState: () => QrUiState
+}
+
+type Phase = "idle" | "running" | "done" | "error"
+
+const DEFAULT_INTERVAL_MS = 2_000
+
+function createQrLoginController(
+    options: QrLoginControllerOptions,
+): QrLoginController {
+    const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS
+    const scheduleTimer =
+        options.setTimeoutFn ??
+        ((handler: () => void, ms: number) =>
+            globalThis.setTimeout(handler, ms) as unknown as number)
+    const cancelTimer =
+        options.clearTimeoutFn ??
+        ((id: number) => globalThis.clearTimeout(id))
+
+    let phase: Phase = "idle"
+    let generation = 0
+    let timer: number | null = null
+    let state: QrUiState = { kind: "idle" }
+
+    function emit(next: QrUiState): void {
+        state = next
+        options.onState(next)
+    }
+
+    function clearPendingTimer(): void {
+        if (timer !== null) {
+            cancelTimer(timer)
+            timer = null
+        }
+    }
+
+    /** 作废所有在途请求与定时器 */
+    function invalidate(): void {
+        generation += 1
+        clearPendingTimer()
+    }
+
+    function schedule(gen: number, key: string): void {
+        if (gen !== generation) {
+            return
+        }
+        clearPendingTimer()
+        timer = scheduleTimer(() => {
+            void tick(gen, key)
+        }, intervalMs)
+    }
+
+    async function tick(gen: number, key: string): Promise<void> {
+        if (gen !== generation) {
+            return
+        }
+        let code: number
+        try {
+            code = await options.poll(key)
+        } catch (error) {
+            if (gen !== generation) {
+                return
+            }
+            invalidate()
+            phase = "error"
+            emit({
+                kind: "error",
+                message:
+                    error instanceof Error && error.message.trim()
+                        ? error.message
+                        : "登录检查失败，请重试",
+            })
+            return
+        }
+        // 请求回来时若会话已作废，结果直接丢弃：
+        // 这是「登录成功后二维码还在刷新」的根因——旧链拿着过期 key 拿到 800 又开一张新码
+        if (gen !== generation) {
+            return
+        }
+
+        if (code === 803) {
+            phase = "done"
+            invalidate()
+            emit({ kind: "idle" })
+            try {
+                await options.onSuccess()
+            } catch (error) {
+                // 已确认但没拿到凭证：放开状态，让用户还能点刷新
+                phase = "idle"
+                emit({
+                    kind: "error",
+                    message:
+                        error instanceof Error && error.message.trim()
+                            ? error.message
+                            : "登录已确认，但没有拿到登录凭证",
+                })
+            }
+            return
+        }
+
+        if (code === 800) {
+            // 二维码过期：开一张新的（只有当前这条链能触发）
+            void begin()
+            return
+        }
+
+        if (code === 802 && state.kind === "waiting") {
+            emit({ ...state, hint: "已扫码，请在手机上确认" })
+        }
+
+        schedule(gen, key)
+    }
+
+    async function begin(): Promise<void> {
+        invalidate()
+        const gen = generation
+        phase = "running"
+        emit({ kind: "loading" })
+
+        let session: QrLoginSession
+        try {
+            session = await options.createSession()
+        } catch {
+            if (gen !== generation) {
+                return
+            }
+            invalidate()
+            phase = "error"
+            emit({
+                kind: "error",
+                message: "无法生成二维码，请确认 API 可用",
+            })
+            return
+        }
+        if (gen !== generation) {
+            return
+        }
+
+        emit({
+            kind: "waiting",
+            qrimg: session.qrimg,
+            hint: "请使用网易云 App 扫码",
+        })
+        schedule(gen, session.key)
+    }
+
+    function start(): void {
+        if (phase === "running" || phase === "done") {
+            return
+        }
+        void begin()
+    }
+
+    function refresh(): void {
+        if (phase === "done") {
+            return
+        }
+        void begin()
+    }
+
+    function stop(): void {
+        invalidate()
+        if (phase === "running") {
+            phase = "idle"
+        }
+    }
+
+    function reset(): void {
+        invalidate()
+        phase = "idle"
+        emit({ kind: "idle" })
+    }
+
+    return {
+        start,
+        refresh,
+        stop,
+        reset,
+        getState: () => state,
+    }
+}
+
+export { createQrLoginController }

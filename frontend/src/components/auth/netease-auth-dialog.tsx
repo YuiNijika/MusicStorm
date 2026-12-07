@@ -72,7 +72,8 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
         onOpenChange(false)
     }
 
-    const { qrState, startQrLogin, reset } = useQrLogin(handleSuccess)
+    const { qrState, startQrLogin, refreshQrLogin, reset } =
+        useQrLogin(handleSuccess)
 
     useEffect(() => {
         if (!open) {
@@ -85,11 +86,13 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
         }
     }, [open, reset])
 
+    // 只按「打开面板 / 切到扫码页」启动一次。绝不能把 qrState 放进依赖：
+    // 成功后会回到 idle，effect 再跑一次就会重新开一张码，看起来就是「登录了还在刷」
     useEffect(() => {
-        if (open && tab === "qr" && qrState.kind === "idle") {
-            void startQrLogin()
+        if (open && tab === "qr") {
+            startQrLogin()
         }
-    }, [open, tab, qrState.kind, startQrLogin])
+    }, [open, tab, startQrLogin])
 
     useEffect(() => {
         if (cooldown <= 0) {
@@ -391,7 +394,7 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                         </p>
                         <button
                             type="button"
-                            onClick={() => void startQrLogin()}
+                            onClick={() => refreshQrLogin()}
                             className="h-9 cursor-pointer rounded-full bg-[var(--surface-fill)] px-4 text-[12px] font-medium transition-[background-color,transform] hover:bg-[var(--surface-fill-hover)] active:scale-[0.97] active:duration-[var(--duration-press)]"
                         >
                             刷新二维码
