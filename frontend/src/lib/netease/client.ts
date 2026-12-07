@@ -393,15 +393,14 @@ async function neteaseLoginRequest<T>(options: {
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
 }): Promise<T> {
-    if (getApiSettings().mode === "integrated") {
-        return neteaseExternalRequest<T>(options)
-    }
+    // 登录一律走内置直连，与 v26.11.15 一致。
+    // 内置 eapi/weapi 用固定 deviceId 识别客户端，会话稳定，扫码确认能拿到 802/803；
+    // 走外部源（api.miomoe.cn）时后端每次请求都新建 163 会话，
+    // 确认结果写在旧会话上，check 永远只能拿到 801，验证码接口也只回假成功。
     return neteaseRequest<T>({
         path: options.path,
         params: options.params,
         method: options.method,
-        checkCode: false,
-        skipCache: true,
     })
 }
 
