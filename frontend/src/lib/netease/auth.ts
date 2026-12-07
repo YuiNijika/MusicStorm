@@ -61,7 +61,23 @@ function resolveQrImage(qrimg: string, qrurl: string): string {
     return qrTextToDataUrl(url)
 }
 
-async function createQrSession(): Promise<QrSession> {
+// 单飞：同一次打开里可能连触发两次 begin（effect 重跑 / 组件重挂），
+// 两次都发 qr/key + qr/create 会在同一 cookie 下注册两枚 key，
+// 登录端确认其中一枚后另一枚立刻失效，表现为「刚扫完就说二维码过期」。
+let qrCreateInFlight: Promise<QrSession> | null = null
+
+function createQrSession(): Promise<QrSession> {
+    if (qrCreateInFlight) {
+        loginLog("qr/create 复用进行中的请求")
+        return qrCreateInFlight
+    }
+    qrCreateInFlight = createQrSessionOnce().finally(() => {
+        qrCreateInFlight = null
+    })
+    return qrCreateInFlight
+}
+
+async function createQrSessionOnce(): Promise<QrSession> {
     const key = await fetchQrKey()
     const data = await neteaseLoginRequest<QrCreateData>({
         path: NETEASE_PATHS.loginQrCreate,
@@ -86,6 +102,7 @@ async function createQrSession(): Promise<QrSession> {
 }
 
 async function checkQrLogin(key: string): Promise<QrCheckData> {
+    loginLog("qr/check 发出", { key: key.slice(0, 8) + "…" })
     return neteaseLoginRequest<QrCheckData>({
         path: NETEASE_PATHS.loginQrCheck,
         params: {
@@ -99,6 +116,12 @@ async function checkQrLogin(key: string): Promise<QrCheckData> {
 async function pollQrLogin(key: string): Promise<number> {
     const data = await checkQrLogin(key)
     const code = data.code ?? 0
+    loginLog("qr/check 返回", {
+        key: key.slice(0, 8) + "…",
+        code,
+        message: data.message,
+        hasCookie: Boolean(data.cookie ?? data.data?.cookie),
+    })
     if (code !== 803) {
         return code
     }
