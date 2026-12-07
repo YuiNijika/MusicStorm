@@ -4,7 +4,6 @@ import {
     apiCacheSet,
     withInflight,
 } from "@/lib/netease/api-cache"
-import { loginLog } from "@/lib/netease/login-log"
 import {
     DEFAULT_BASE_URL,
     getApiSettings,
@@ -153,16 +152,14 @@ async function fetchExternal<T>(
     method: string,
     params: Record<string, string | number | boolean | undefined> | undefined,
     cookie: string | null,
-    options: { realIp?: boolean } = {},
 ): Promise<T> {
     const baseUrl = base.endsWith("/") ? base : `${base}/`
     // path 以 / 开头会覆盖 base 的路径段（官方源带 /netease/music 子路径），
     // 去掉前导斜杠让 base 路径段生效；对无子路径的第三方源结果不变
     const url = new URL(path.replace(/^\/+/, ""), baseUrl)
 
-    // realIP 和 cookie 始终走查询参数（后端 $_GET 读取）。
-    // 登录类请求必须用真实出口 IP：伪造 X-Real-IP 会被网易云风控判定为异常客户端
-    if (options.realIp !== false && !url.searchParams.has("realIP")) {
+    // realIP 和 cookie 始终走查询参数（PHP 端 $_GET 读取）
+    if (!url.searchParams.has("realIP")) {
         url.searchParams.set("realIP", resolveRealIp())
     }
     if (cookie && !url.searchParams.has("cookie")) {
@@ -193,13 +190,6 @@ async function fetchExternal<T>(
     // 登录凭证经 URL cookie 参数透传（auth-cookie 体系），不依赖浏览器 cookie；
     // 桌面端走宿主代理：webview 的 fetch 会被 CORS 拦（官方源不回 ACAO），
     // 代理还能顺带拿到 Set-Cookie。浏览器（网页版）继续用 fetch。
-    loginLog("外部源请求", {
-        method: isPost ? "POST" : "GET",
-        host: url.host,
-        path: url.pathname,
-        channel: isTauriRuntime() ? "native" : "fetch",
-        hasCookie: Boolean(cookie),
-    })
     let raw: unknown
     if (isTauriRuntime()) {
         const native = await nativeHttpRequest({
@@ -381,7 +371,6 @@ async function neteaseExternalRequest<T>(options: {
     path: string
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
-    realIp?: boolean
 }): Promise<T> {
     const cookieParam = getNeteaseCookieParam() ?? null
     return fetchExternal<T>(
@@ -390,7 +379,6 @@ async function neteaseExternalRequest<T>(options: {
         options.method ?? "GET",
         options.params,
         cookieParam,
-        { realIp: options.realIp },
     )
 }
 
@@ -405,27 +393,16 @@ async function neteaseLoginRequest<T>(options: {
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
 }): Promise<T> {
-    // 登录必须走内置直连。
-    // 实测外部源（api.miomoe.cn）每次请求都会新建一个 163 会话：连传回去的
-    // NMTID 都不复用，check 三次拿到三个不同 NMTID。二维码的确认结果写在
-    // 「创建 key 的那个会话」上，check 换会话就永远看不到 802/803——
-    // 表现就是手机端登录成功、App 一直 801 到过期。
-    // 内置直连由宿主 cookie jar 保持同一会话，才可能拿到 803 与 MUSIC_U。
-    try {
-        return await neteaseRequest<T>({
-            path: options.path,
-            params: options.params,
-            method: options.method,
-            checkCode: false,
-            skipCache: true,
-        })
-    } catch (error) {
-        loginLog("登录内置通道失败，退回外部源", {
-            path: options.path,
-            message: error instanceof Error ? error.message : String(error),
-        })
-        return neteaseExternalRequest<T>({ ...options, realIp: false })
+    if (getApiSettings().mode === "integrated") {
+        return neteaseExternalRequest<T>(options)
     }
+    return neteaseRequest<T>({
+        path: options.path,
+        params: options.params,
+        method: options.method,
+        checkCode: false,
+        skipCache: true,
+    })
 }
 
 export { neteaseExternalRequest, neteaseLoginRequest }

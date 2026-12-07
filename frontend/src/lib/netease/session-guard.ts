@@ -26,23 +26,9 @@ const BROADCAST_COOLDOWN_MS = 30_000
 const LOGIN_GRACE_MS = 12_000
 
 let lastBroadcastAt = 0
-let loginSucceededAt = 0
 let checkInFlight: Promise<void> | null = null
 
-/**
- * 扫码/密码登录成功时调用。
- * 登录刚完成的一小段时间里，任何「未登录」信号都不可信：
- * 可能是登录前发出的游客请求晚到，也可能是资料接口还在用旧凭证。
- * 这段时间里既不广播失效，也不清凭证。
- */
-export function markLoginSucceeded(): void {
-    loginSucceededAt = Date.now()
-}
-
 function inLoginGrace(): boolean {
-    if (loginSucceededAt > 0 && Date.now() - loginSucceededAt < LOGIN_GRACE_MS) {
-        return true
-    }
     const at = getLastMusicUWriteAt()
     return at > 0 && Date.now() - at < LOGIN_GRACE_MS
 }

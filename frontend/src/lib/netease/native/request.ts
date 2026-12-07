@@ -307,77 +307,6 @@ async function nativeNeteaseRequest<T>(
     return parseProxyBody<T>(path, response)
 }
 
-/** 把控制字符转成可见形式，否则 toast 里只剩空白 */
-function escapeControlChars(value: string): string {
-    return value.replace(/[\u0000-\u001F\u007F]/g, (ch) =>
-        `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
-    )
-}
-
-/**
- * 从响应体里截出第一段完整的 JSON。
- * 宿主/后端可能给响应体挂上 BOM、空行、warning 文本，甚至尾部补 NUL，
- * 直接 JSON.parse 会整段失败，看起来就是「返回了 JSON 却说不是 JSON」。
- */
-function extractJsonPayload(body: string | undefined): string {
-    const raw = (body ?? "").replace(/^\uFEFF/, "").replace(/[\u0000\s]+$/, "")
-    if (!raw.trim()) {
-        return "{}"
-    }
-    const start = raw.search(/[[{]/)
-    if (start < 0) {
-        return raw.trim()
-    }
-    const open = raw[start]
-    const close = open === "{" ? "}" : "]"
-    let depth = 0
-    let inString = false
-    let escaped = false
-    for (let index = start; index < raw.length; index += 1) {
-        const ch = raw[index]
-        if (inString) {
-            if (escaped) {
-                escaped = false
-            } else if (ch === "\\") {
-                escaped = true
-            } else if (ch === '"') {
-                inString = false
-            }
-            continue
-        }
-        if (ch === '"') {
-            inString = true
-            continue
-        }
-        if (ch === open) {
-            depth += 1
-        } else if (ch === close) {
-            depth -= 1
-            if (depth === 0) {
-                return raw.slice(start, index + 1)
-            }
-        }
-    }
-    // 没有闭合括号：内容被截断，原样返回让 JSON.parse 抛出
-    return raw.slice(start).trim()
-}
-
-function describeJsonFailure(body: string | undefined, error: unknown): string {
-    const raw = (body ?? "").replace(/^\uFEFF/, "")
-    const head = escapeControlChars(raw.trim().slice(0, 120))
-    const tail = escapeControlChars(raw.slice(-40))
-    const reason = error instanceof Error ? error.message : ""
-    if (!raw.trim()) {
-        return "内置 API 响应不是 JSON（响应体为空）"
-    }
-    return [
-        `内置 API 响应不是 JSON（${raw.length} 字`,
-        `尾部 ${tail || "空"}）`,
-        reason ? `: ${reason}` : "",
-        head ? ` · 开头 ${head}` : "",
-    ].join("")
-}
-
 function parseProxyBody<T>(path: string, response: ProxyResponse): T {
     if (response.status >= 500) {
         throw new Error(`内置 API HTTP ${response.status}`)
@@ -386,9 +315,14 @@ function parseProxyBody<T>(path: string, response: ProxyResponse): T {
     let parsed: unknown
     try {
         // 网易云封面仍是 http 地址，macOS WKWebView 会按 ATS 拒绝，统一升级后再透传
-        parsed = upgradeNeteaseUrls(JSON.parse(extractJsonPayload(response.body)))
-    } catch (error) {
-        throw new Error(describeJsonFailure(response.body, error))
+        parsed = upgradeNeteaseUrls(JSON.parse(response.body || "{}"))
+    } catch {
+        const snippet = response.body.slice(0, 80)
+        throw new Error(
+            snippet
+                ? `内置 API 响应不是 JSON: ${snippet}`
+                : "内置 API 响应不是 JSON",
+        )
     }
 
     if (
@@ -457,39 +391,14 @@ async function nativeHttpRequest(input: {
     if (!isTauriRuntime()) {
         throw new Error("宿主 HTTP 代理仅在桌面应用中可用")
     }
-    const method = input.method ?? "GET"
-    try {
-        return await invoke<NativeHttpResult>("netease_http_request", {
-            url: input.url,
-            method,
-            body: input.body ?? "",
-            cookie: input.cookie ?? "",
-            userAgent: input.userAgent ?? null,
-            referer: input.referer ?? null,
-        })
-    } catch (error) {
-        // 宿主没实现通用代理（旧版 Android 插件）时退回 fetch：
-        // 外部源若允许跨域，登录/搜索仍能走通，不至于整条链路瘫痪
-        if (!/NOT_SUPPORTED|not implemented|is unavailable/i.test(
-            error instanceof Error ? error.message : String(error),
-        )) {
-            throw error
-        }
-        console.warn("[netease] 宿主不支持通用代理，退回 fetch", error)
-        const response = await fetch(input.url, {
-            method,
-            headers: input.body
-                ? { "Content-Type": "application/x-www-form-urlencoded" }
-                : undefined,
-            body: input.body || undefined,
-            credentials: "omit",
-        })
-        return {
-            status: response.status,
-            body: await response.text(),
-            cookies: [],
-        }
-    }
+    return invoke<NativeHttpResult>("netease_http_request", {
+        url: input.url,
+        method: input.method ?? "GET",
+        body: input.body ?? "",
+        cookie: input.cookie ?? "",
+        userAgent: input.userAgent ?? null,
+        referer: input.referer ?? null,
+    })
 }
 
 export { isTauriRuntime, nativeHttpRequest, nativeNeteaseRequest }

@@ -1,5 +1,3 @@
-import { loginLog } from "./login-log.ts"
-
 // Cookie 存取对齐 YesPlayMusic/src/utils/auth.js；CloudMusicAPI 跨域时通过 query.cookie 透传 MUSIC_U
 
 type NeteaseCredentials = {
@@ -33,7 +31,6 @@ function setCookiesFromApi(cookieString: string): void {
         return
     }
 
-    const names: string[] = []
     const segments = raw.includes(";;")
         ? raw.split(";;")
         : raw.split(/;(?=\s*[\w-]+=)/)
@@ -61,9 +58,7 @@ function setCookiesFromApi(cookieString: string): void {
             markMusicUWrite(value)
         }
         window.localStorage.setItem(`cookie-${key}`, value)
-        names.push(key)
     }
-    loginLog("cookie 落库", { names })
 }
 
 function getCookie(key: string): string | null {
@@ -308,30 +303,6 @@ const COOKIE_ATTRS = new Set([
  * 列出响应 cookie 里出现的键名（不含值），用于诊断
  * 「接口到底回了哪些 cookie」这类问题，避免把凭证打进日志/提示
  */
-/**
- * 从 check 响应里挑出真正能登录的 cookie。
- * 只要带 MUSIC_U 就算——不管 code 是 803 还是 800：
- * 手机端确认后 163 只发一次 803，网关或代理重试一次就会把它吃掉，
- * 前端只能拿到 800，但会话 cookie 已经随响应回来了。
- */
-function pickLoginCookie(payload: unknown): string | null {
-    if (payload && typeof payload === "object") {
-        const record = payload as {
-            cookie?: unknown
-            data?: { cookie?: unknown }
-        }
-        for (const candidate of [record.cookie, record.data?.cookie]) {
-            if (
-                typeof candidate === "string" &&
-                /(?:^|;\s*)MUSIC_U=/.test(candidate)
-            ) {
-                return candidate
-            }
-        }
-    }
-    return extractMusicUFromPayload(payload)
-}
-
 function cookieNamesFromPayload(payload: unknown, depth = 0): string[] {
     const names = new Set<string>()
     const collect = (value: unknown, level: number) => {
@@ -364,7 +335,6 @@ function cookieNamesFromPayload(payload: unknown, depth = 0): string[] {
 }
 
 export {
-    pickLoginCookie,
     applyNeteaseCredentials,
     clearNeteaseSession,
     cookieNamesFromPayload,

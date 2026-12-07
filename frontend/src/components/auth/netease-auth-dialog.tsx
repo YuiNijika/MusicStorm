@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 
 import { useQrLogin } from "@/hooks/use-qr-login"
-import { dumpLoginLogs, loginLog } from "@/lib/netease/login-log"
-import { completeNeteaseLogin } from "@/lib/netease/login-success"
 import { useNeteaseSession } from "@/hooks/use-netease-session"
 import { loginWithEmail } from "@/lib/netease/auth-email"
 import { loginWithCellphone, sendCaptcha } from "@/lib/netease/auth-phone"
@@ -59,24 +57,22 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
     const sendingRef = useRef(false)
     const loggingInRef = useRef(false)
 
-    useEffect(() => {
-        loginLog("弹窗状态", { open, tab })
-    }, [open, tab])
-
     const handleSuccess = async () => {
-        loginLog("handleSuccess 进入")
-        // 凭证落库即视为成功：资料接口失败只影响昵称，不能影响「已登录」这件事
-        await completeNeteaseLogin({
-            refresh,
-            isLoggedIn: isNeteaseLoggedIn,
-            notify: (description) =>
-                notifySuccess("登录成功", { description }),
-            close: () => onOpenChange(false),
+        const profile = await refresh()
+        // 只有真的写入了凭证才算登录成功；否则会「弹了成功提示但仍是未登录」。
+        // 抛错让调用方（扫码区/手机/邮箱）把原因展示在各自的位置
+        if (!profile && !isNeteaseLoggedIn()) {
+            throw new Error(
+                "登录已确认，但没有拿到 MUSIC_U 登录凭证。请重试，或改用「Cookie」方式粘贴登录",
+            )
+        }
+        notifySuccess("登录成功", {
+            description: profile?.nickname ?? undefined,
         })
+        onOpenChange(false)
     }
 
-    const { qrState, startQrLogin, refreshQrLogin, reset } =
-        useQrLogin(handleSuccess)
+    const { qrState, startQrLogin, reset } = useQrLogin(handleSuccess)
 
     useEffect(() => {
         if (!open) {
@@ -89,13 +85,11 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
         }
     }, [open, reset])
 
-    // 只按「打开面板 / 切到扫码页」启动一次。绝不能把 qrState 放进依赖：
-    // 成功后会回到 idle，effect 再跑一次就会重新开一张码，看起来就是「登录了还在刷」
     useEffect(() => {
-        if (open && tab === "qr") {
-            startQrLogin()
+        if (open && tab === "qr" && qrState.kind === "idle") {
+            void startQrLogin()
         }
-    }, [open, tab, startQrLogin])
+    }, [open, tab, qrState.kind, startQrLogin])
 
     useEffect(() => {
         if (cooldown <= 0) {
@@ -395,38 +389,9 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                                     ? qrState.message
                                     : "使用网易云 App 扫一扫"}
                         </p>
-                        {qrState.kind === "waiting" &&
-                        qrState.code != null ? (
-                            <p className="-mt-2 text-[10px] tabular-nums text-muted-foreground/60">
-                                检查状态 {qrState.code}
-                            </p>
-                        ) : null}
-                        {qrState.kind === "error" ? (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    const lines = dumpLoginLogs()
-                                    void navigator.clipboard
-                                        ?.writeText(lines.join("\n"))
-                                        .then(() =>
-                                            notifySuccess("登录日志已复制", {
-                                                description: `${lines.length} 行`,
-                                            }),
-                                        )
-                                        .catch(() =>
-                                            notifyError("复制失败", {
-                                                description: "请在开发者工具里执行 dumpLoginLogs()",
-                                            }),
-                                        )
-                                }}
-                                className="text-[11px] text-muted-foreground underline-offset-2 hover:underline"
-                            >
-                                复制登录日志
-                            </button>
-                        ) : null}
                         <button
                             type="button"
-                            onClick={() => refreshQrLogin()}
+                            onClick={() => void startQrLogin()}
                             className="h-9 cursor-pointer rounded-full bg-[var(--surface-fill)] px-4 text-[12px] font-medium transition-[background-color,transform] hover:bg-[var(--surface-fill-hover)] active:scale-[0.97] active:duration-[var(--duration-press)]"
                         >
                             刷新二维码
