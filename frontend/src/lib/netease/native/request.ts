@@ -314,10 +314,12 @@ function parseProxyBody<T>(path: string, response: ProxyResponse): T {
 
     let parsed: unknown
     try {
+        // 部分宿主会给响应体带上 UTF-8 BOM，JSON.parse 会直接抛
+        const text = (response.body || "{}").replace(/^\uFEFF/, "").trim()
         // 网易云封面仍是 http 地址，macOS WKWebView 会按 ATS 拒绝，统一升级后再透传
-        parsed = upgradeNeteaseUrls(JSON.parse(response.body || "{}"))
+        parsed = upgradeNeteaseUrls(JSON.parse(text || "{}"))
     } catch {
-        const snippet = response.body.slice(0, 80)
+        const snippet = response.body.replace(/^\uFEFF/, "").trim().slice(0, 80)
         throw new Error(
             snippet
                 ? `内置 API 响应不是 JSON: ${snippet}`

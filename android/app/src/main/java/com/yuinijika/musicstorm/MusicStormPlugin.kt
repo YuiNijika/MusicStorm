@@ -1456,6 +1456,10 @@ class MusicStormPlugin : KSMPlugin {
                 method = "POST",
                 headers = headers,
                 body = payload.optString("body"),
+                // 必须挂 jar：宿主只把 Set-Cookie 收进 jar，不回传响应头。
+                // 不挂的话匿名会话的 NMTID / __csrf 全丢，接口会返回 HTML
+                // 风控页，前端解析时就是「内置 API 响应不是 JSON」
+                jarId = NETEASE_COOKIE_JAR,
                 userAgent = userAgent,
                 referer = referer,
                 cookieHeader = cookie
@@ -1471,11 +1475,43 @@ class MusicStormPlugin : KSMPlugin {
             throw KSMHostException("RESOURCE_LIMIT", "响应过大。")
         }
         val cookies = JSONArray()
-        for (header in response.headers) {
-            if (!header.name.equals("set-cookie", ignoreCase = true)) {
-                continue
+        // 回读 jar 后立刻清空：残留旧账号的 MUSIC_U 会被合并进后续请求
+        try {
+            host.getCookies(NETEASE_COOKIE_JAR, url)?.forEach { item ->
+                if (item.name.isNotEmpty()) {
+                    cookies.put("${item.name}=${item.value}")
+                }
             }
-            cookies.put(header.value.substringBefore(';'))
+            host.clearCookies(NETEASE_COOKIE_JAR, url)
+        } catch (_: Exception) {
+            // jar 不可用时退回响应头解析
+        }
+        if (cookies.length() == 0) {
+            for (header in response.headers) {
+                if (!header.name.equals("set-cookie", ignoreCase = true)) {
+                    continue
+                }
+                cookies.put(header.value.substringBefore(';'))
+            }
+        }
+        val trimmed = responseBody.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+        if (
+            trimmed.isNotEmpty() &&
+            trimmed.first() != '{' &&
+            trimmed.first() != '['
+        ) {
+            // 非 JSON 基本就是风控页 / 网关错误页，把状态和内容带出来，别只报「不是 JSON」
+            val contentType = response.headers
+                .firstOrNull { it.name.equals("content-type", ignoreCase = true) }
+                ?.value
+                .orEmpty()
+            val snippet = trimmed.take(120).replace(Regex("\\s+"), " ")
+            throw KSMHostException(
+                "IO_ERROR",
+                "网易云返回的不是 JSON（HTTP ${response.status}" +
+                    (if (contentType.isNotEmpty()) " $contentType" else "") +
+                    "）：$snippet"
+            )
         }
         return JSONObject()
             .put("status", response.status)
@@ -1608,6 +1644,9 @@ class MusicStormPlugin : KSMPlugin {
         const val PERMISSION = "app.musicstorm"
         const val EVENT = "app.musicstorm.event"
         private const val MAX_COVER_BYTES = 16 * 1024 * 1024
+
+        /** 网易云内置 API 的宿主 cookie jar，与桌面端 kNeteaseCookieJar 对应 */
+        private const val NETEASE_COOKIE_JAR = "musicstorm-netease"
         private val AUDIO_EXTENSIONS = setOf(
             "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "ape"
         )
