@@ -1748,7 +1748,15 @@ inline Json MusicStormPlugin::Dispatch(
                         cookies.push_back(cookie.name + "=" + cookie.value);
                     }
                 }
-                context.host_services->ClearCookies(kNeteaseCookieJar, url);
+                // 关键：不能每次请求后都清 jar。
+                // NMTID 会话存在 jar 里，清掉就等于每个请求都换一个新会话，
+                // 二维码的确认结果写在创建 key 的那个会话上，check 换会话
+                // 就永远看不到 802/803，只能等 800 过期。
+                // 只在登录成功（803）后清空，避免切号时残留旧账号的 MUSIC_U。
+                if (response_body.find("\"code\":803") != std::string::npos ||
+                    response_body.find("\"code\": 803") != std::string::npos) {
+                    context.host_services->ClearCookies(kNeteaseCookieJar, url);
+                }
             } catch (...) {
                 // jar 不可用时退回响应头解析，不影响其它接口
             }

@@ -1505,7 +1505,16 @@ class MusicStormPlugin : KSMPlugin {
                     cookies.put("${item.name}=${item.value}")
                 }
             }
-            host.clearCookies(NETEASE_COOKIE_JAR, url)
+            // 不能每次请求后都清 jar：NMTID 会话就存在 jar 里，
+            // 清掉等于每个请求换一个新会话，二维码确认结果落在旧会话上，
+            // check 永远只能拿到 801，直到 key 过期。
+            // 只在登录成功（803）后清空，避免切号残留旧账号的 MUSIC_U。
+            if (
+                responseBody.contains("\"code\":803") ||
+                responseBody.contains("\"code\": 803")
+            ) {
+                host.clearCookies(NETEASE_COOKIE_JAR, url)
+            }
         } catch (_: Exception) {
             // jar 不可用时退回响应头解析
         }
