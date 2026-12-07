@@ -1,7 +1,7 @@
 import {
     cookieNamesFromPayload,
-    extractMusicUFromPayload,
     isNeteaseLoggedIn,
+    pickLoginCookie,
     setCookiesFromApi,
 } from "@/lib/netease/auth-cookie"
 import { NETEASE_PATHS, neteaseLoginRequest } from "@/lib/netease/client"
@@ -122,27 +122,22 @@ async function pollQrLogin(key: string): Promise<number> {
         message: data.message,
         hasCookie: Boolean(data.cookie ?? data.data?.cookie),
     })
+    // 任何 code 都可能把会话 cookie 带回来，先看有没有 MUSIC_U
+    const loginCookie = pickLoginCookie(data)
+    if (loginCookie) {
+        setCookiesFromApi(loginCookie)
+        if (isNeteaseLoggedIn()) {
+            loginLog("check 带回 MUSIC_U，按登录成功处理", { code })
+            return 803
+        }
+    }
     if (code !== 803) {
         return code
     }
 
-    const cookie = data.cookie ?? data.data?.cookie
     loginLog("qr/check 803", {
-        hasCookie: Boolean(cookie),
-        cookieLength: cookie?.length ?? 0,
         names: cookieNamesFromPayload(data),
     })
-    if (cookie) {
-        setCookiesFromApi(cookie)
-    }
-    // 803 只代表手机端确认了授权。上游把 cookie 放在哪一层完全不统一，
-    // 常见字段没命中时再全量扫一遍
-    if (!isNeteaseLoggedIn()) {
-        const fallback = extractMusicUFromPayload(data)
-        if (fallback) {
-            setCookiesFromApi(fallback)
-        }
-    }
     loginLog("qr/check 803 落库后", { loggedIn: isNeteaseLoggedIn() })
     // 803 就是「手机端已确认」：即使没解析到 MUSIC_U 也不能抛错。
     // 抛错会让状态机把成功当失败——弹窗既不提示成功也不关闭，

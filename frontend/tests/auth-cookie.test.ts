@@ -58,6 +58,7 @@ const {
     clearNeteaseSession,
     getCookie,
     isNeteaseLoggedIn,
+    pickLoginCookie,
     setCookiesFromApi,
 } = await import("../src/lib/netease/auth-cookie.ts")
 
@@ -106,4 +107,29 @@ test("清除会话后回到未登录", () => {
     assert.equal(isNeteaseLoggedIn(), true)
     clearNeteaseSession()
     assert.equal(isNeteaseLoggedIn(), false)
+})
+
+test("check 响应 800 但带回 MUSIC_U：仍能取到登录 cookie", () => {
+    const cookie = pickLoginCookie({
+        code: 800,
+        message: "二维码不存在或已过期",
+        cookie: "MUSIC_U=abc123; Path=/; Max-Age=1",
+    })
+    assert.equal(cookie, "MUSIC_U=abc123; Path=/; Max-Age=1")
+})
+
+test("check 响应 803 且 cookie 在 data 里", () => {
+    const cookie = pickLoginCookie({ code: 803, data: { cookie: "MUSIC_U=xyz" } })
+    assert.equal(cookie, "MUSIC_U=xyz")
+})
+
+test("只有非 MUSIC_U 的 cookie 不算登录", () => {
+    assert.equal(pickLoginCookie({ code: 801, cookie: "NMTID=1; __csrf=2" }), null)
+})
+
+test("MUSIC_U 藏在别的字段里也能挖出来", () => {
+    assert.equal(
+        pickLoginCookie({ code: 800, data: { note: "MUSIC_U=deep" } }),
+        "MUSIC_U=deep",
+    )
 })
