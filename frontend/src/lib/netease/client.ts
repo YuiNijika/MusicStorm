@@ -405,27 +405,19 @@ async function neteaseLoginRequest<T>(options: {
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
 }): Promise<T> {
-    // 登录链路一律用真实 IP，不注入伪造的 X-Real-IP
-    // 登录类接口一律先走外部源：宿主代理的 eapi 在设备指纹下扫码只回设备标识，
-    // 不签发 MUSIC_U（实测），走内置通道会出现「803 了但没登录」。
-    let externalError: unknown = null
-    try {
-        return await neteaseExternalRequest<T>({ ...options, realIp: false })
-    } catch (error) {
-        externalError = error
+    // 通道选择与 26.11.15 一致（那版扫码是可用的，不要动）：
+    // - 内置模式：登录走外部源，因为宿主 eapi 在设备指纹下不签发 MUSIC_U
+    // - 对接模式：登录走内置直连，外部源只服务业务接口
+    if (getApiSettings().mode === "integrated") {
+        return neteaseExternalRequest<T>({ ...options, realIp: false })
     }
-    // 外部源不通时退回内置通道：两边都试过才有资格报错
-    try {
-        return await neteaseRequest<T>({
-            path: options.path,
-            params: options.params,
-            method: options.method,
-            checkCode: false,
-            skipCache: true,
-        })
-    } catch {
-        throw externalError
-    }
+    return neteaseRequest<T>({
+        path: options.path,
+        params: options.params,
+        method: options.method,
+        checkCode: false,
+        skipCache: true,
+    })
 }
 
 export { neteaseExternalRequest, neteaseLoginRequest }
