@@ -153,14 +153,16 @@ async function fetchExternal<T>(
     method: string,
     params: Record<string, string | number | boolean | undefined> | undefined,
     cookie: string | null,
+    options: { realIp?: boolean } = {},
 ): Promise<T> {
     const baseUrl = base.endsWith("/") ? base : `${base}/`
     // path 以 / 开头会覆盖 base 的路径段（官方源带 /netease/music 子路径），
     // 去掉前导斜杠让 base 路径段生效；对无子路径的第三方源结果不变
     const url = new URL(path.replace(/^\/+/, ""), baseUrl)
 
-    // realIP 和 cookie 始终走查询参数（PHP 端 $_GET 读取）
-    if (!url.searchParams.has("realIP")) {
+    // realIP 和 cookie 始终走查询参数（后端 $_GET 读取）。
+    // 登录类请求必须用真实出口 IP：伪造 X-Real-IP 会被网易云风控判定为异常客户端
+    if (options.realIp !== false && !url.searchParams.has("realIP")) {
         url.searchParams.set("realIP", resolveRealIp())
     }
     if (cookie && !url.searchParams.has("cookie")) {
@@ -379,6 +381,7 @@ async function neteaseExternalRequest<T>(options: {
     path: string
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
+    realIp?: boolean
 }): Promise<T> {
     const cookieParam = getNeteaseCookieParam() ?? null
     return fetchExternal<T>(
@@ -387,6 +390,7 @@ async function neteaseExternalRequest<T>(options: {
         options.method ?? "GET",
         options.params,
         cookieParam,
+        { realIp: options.realIp },
     )
 }
 
@@ -401,11 +405,12 @@ async function neteaseLoginRequest<T>(options: {
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
 }): Promise<T> {
+    // 登录链路一律用真实 IP，不注入伪造的 X-Real-IP
     // 登录类接口一律先走外部源：宿主代理的 eapi 在设备指纹下扫码只回设备标识，
     // 不签发 MUSIC_U（实测），走内置通道会出现「803 了但没登录」。
     let externalError: unknown = null
     try {
-        return await neteaseExternalRequest<T>(options)
+        return await neteaseExternalRequest<T>({ ...options, realIp: false })
     } catch (error) {
         externalError = error
     }

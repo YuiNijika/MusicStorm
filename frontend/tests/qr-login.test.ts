@@ -38,6 +38,7 @@ function createHarness(
     const states: QrUiState[] = []
     const polls: Deferred<number>[] = []
     let timerSeq = 1
+    let clock = 1_000_000
     let sessionSeq = 0
     let successCount = 0
 
@@ -62,6 +63,7 @@ function createHarness(
         },
         onState: (state) => states.push(state),
         isLoggedIn: () => loggedIn,
+        now: () => clock,
         intervalMs: 1_000,
         setTimeoutFn: (handler) => {
             const id = timerSeq++
@@ -85,6 +87,9 @@ function createHarness(
         controller,
         setLoggedIn: (value: boolean) => {
             loggedIn = value
+        },
+        advance: (ms: number) => {
+            clock += ms
         },
         created,
         polled,
@@ -192,6 +197,7 @@ test("当前链收到 800（二维码过期）会重开一张", async () => {
     await flush()
     h.fireTimer()
     await flush()
+    h.advance(20_000)
     h.polls[0]!.resolve(800)
     await flush()
 
@@ -270,6 +276,7 @@ test("800 但凭证已落库：按成功处理，不再生成新二维码", asyn
 
     // 手机端已确认、cookie 已写入，但 803 那次检查丢了，下一次拿到 800
     h.setLoggedIn(true)
+    h.advance(20_000)
     h.polls[0]!.resolve(800)
     await flush()
 
@@ -279,15 +286,54 @@ test("800 但凭证已落库：按成功处理，不再生成新二维码", asyn
     assert.equal(h.timers.size, 0)
 })
 
-test("800 且未登录：仍然按过期重开一张", async () => {
+test("800 且未登录：超过节流间隔后重开一张", async () => {
     const h = createHarness()
     h.controller.start()
     await flush()
     h.fireTimer()
     await flush()
+    h.advance(20_000)
     h.polls[0]!.resolve(800)
     await flush()
 
     assert.deepEqual(h.created, ["k1", "k2"])
     assert.equal(h.successCount, 0)
+})
+
+test("800 来得太快（<15s）不自动重开，转为提示手动刷新", async () => {
+    const h = createHarness()
+    h.controller.start()
+    await flush()
+    h.fireTimer()
+    await flush()
+    h.advance(3_000)
+    h.polls[0]!.resolve(800)
+    await flush()
+
+    assert.deepEqual(h.created, ["k1"], "节流内不得再建码")
+    assert.equal(h.lastState()?.kind, "error")
+    assert.match(
+        h.lastState()?.kind === "error" ? h.lastState()!.message : "",
+        /稍候/,
+    )
+    assert.equal(h.timers.size, 0)
+})
+
+test("自动重开超过 3 次后要求手动刷新", async () => {
+    const h = createHarness()
+    h.controller.start()
+    await flush()
+    for (let i = 0; i < 4; i += 1) {
+        h.fireTimer()
+        await flush()
+        h.advance(20_000)
+        h.polls[i]!.resolve(800)
+        await flush()
+    }
+    assert.equal(h.created.length, 4, "最多 1 次初始 + 3 次自动重开")
+    assert.equal(h.lastState()?.kind, "error")
+    assert.match(
+        h.lastState()?.kind === "error" ? h.lastState()!.message : "",
+        /手动/,
+    )
 })

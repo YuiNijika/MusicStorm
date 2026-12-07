@@ -23,6 +23,8 @@ export type QrLoginControllerOptions = {
     isLoggedIn?: () => boolean
     /** 链路日志；由调用方注入，状态机本身不依赖任何模块 */
     onTrace?: (step: string, detail?: unknown) => void
+    /** 时间源，测试可注入 */
+    now?: () => number
     /** 轮询间隔，默认 2s */
     intervalMs?: number
     setTimeoutFn?: (handler: () => void, ms: number) => number
@@ -44,12 +46,19 @@ export type QrLoginController = {
 type Phase = "idle" | "running" | "done" | "error"
 
 const DEFAULT_INTERVAL_MS = 2_000
+// 自动重开二维码的最小间隔与次数上限：
+// 无节制地建码会让网易云风控把账号判成异常客户端（实测会被封）
+const MIN_REGEN_INTERVAL_MS = 15_000
+const MAX_AUTO_REGEN = 3
 
 function createQrLoginController(
     options: QrLoginControllerOptions,
 ): QrLoginController {
     const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS
     const trace = options.onTrace ?? (() => {})
+    const now = options.now ?? (() => Date.now())
+    let lastCreateAt = 0
+    let autoRegenCount = 0
     const scheduleTimer =
         options.setTimeoutFn ??
         ((handler: () => void, ms: number) =>
@@ -144,7 +153,28 @@ function createQrLoginController(
                 await finishSuccess()
                 return
             }
-            // 真过期：开一张新的（只有当前这条链能触发）
+            // 真过期：节流后才开新的。短时间内反复建码会被风控盯上
+            const sinceCreate = now() - lastCreateAt
+            if (autoRegenCount >= MAX_AUTO_REGEN) {
+                invalidate()
+                phase = "error"
+                emit({
+                    kind: "error",
+                    message: "二维码多次过期，请手动点击刷新",
+                })
+                return
+            }
+            if (sinceCreate < MIN_REGEN_INTERVAL_MS) {
+                invalidate()
+                phase = "error"
+                emit({
+                    kind: "error",
+                    message: "二维码已过期，请稍候手动刷新",
+                })
+                return
+            }
+            autoRegenCount += 1
+            trace("自动重开", { count: autoRegenCount, sinceCreate })
             void begin()
             return
         }
@@ -190,6 +220,7 @@ function createQrLoginController(
 
     async function begin(): Promise<void> {
         trace("begin 创建会话")
+        lastCreateAt = now()
         invalidate()
         const gen = generation
         phase = "running"
@@ -237,6 +268,8 @@ function createQrLoginController(
         if (phase === "done") {
             return
         }
+        // 用户手动刷新视为新的开始，重置自动重开计数
+        autoRegenCount = 0
         void begin()
     }
 
@@ -250,6 +283,7 @@ function createQrLoginController(
 
     function reset(): void {
         trace("reset 调用", { phase })
+        autoRegenCount = 0
         invalidate()
         phase = "idle"
         emit({ kind: "idle" })
