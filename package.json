@@ -62,7 +62,7 @@
     "build:all": "ksm build --all",
     "package": "ksm package",
     "typecheck": "tsc -b frontend/tsconfig.json",
-    "test:qr": "node --test frontend/tests/qr-login.test.ts",
+    "test:qr": "node --test frontend/tests/qr-login.test.ts frontend/tests/login-success.test.ts",
     "frontend:build": "tsc -b frontend/tsconfig.json && vite build --config frontend/vite.config.ts"
   }
 }
