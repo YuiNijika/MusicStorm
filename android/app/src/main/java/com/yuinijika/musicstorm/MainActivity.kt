@@ -1,4 +1,4 @@
-package dev.kasumi.music_storm
+package com.yuinijika.musicstorm
 
 import android.app.Activity
 import android.content.Intent

@@ -18,7 +18,7 @@ val ksmLauncherIcon = providers.gradleProperty("ksmLauncherIcon")
     .get()
 
 val ksmPackageName = providers.gradleProperty("ksmPackageName")
-    .orElse(androidConfig["packageName"] as? String ?: "dev.kasumi.music_storm")
+    .orElse(androidConfig["packageName"] as? String ?: "com.yuinijika.musicstorm")
     .get()
 val ksmVersion = providers.gradleProperty("ksmVersion")
     .orElse(androidConfig["version"] as? String ?: "26.11.15")
@@ -126,7 +126,8 @@ val hasReleaseSigning =
         !releaseKeyPassword.isNullOrBlank()
 
 android {
-    namespace = "dev.kasumi.music_storm"
+    // 与 Tauri 时代保持一致，老用户才能原地覆盖升级
+    namespace = "com.yuinijika.musicstorm"
     compileSdk = 36
 
     defaultConfig {

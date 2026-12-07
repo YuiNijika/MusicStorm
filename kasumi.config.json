@@ -74,7 +74,7 @@
     }
   },
   "android": {
-    "packageName": "dev.kasumi.music_storm",
+    "packageName": "com.yuinijika.musicstorm",
     "version": "26.12.7",
     "commands": "all",
     "permissions": "all",
