@@ -12,7 +12,10 @@ type QrUiState =
 
 function useQrLogin(onSuccess: () => void | Promise<void>) {
     const [qrState, setQrState] = useState<QrUiState>({ kind: "idle" })
-    const pollKeyRef = useRef<string | null>(null)
+    // 会话代号：每次开始/停止都自增，在途的请求与定时器凭代号作废。
+    // 只靠清 timer 不够——已经在 await 里的 tick 回来后仍会再排一个定时器，
+    // 出现两条轮询链并行；登录成功后另一条链拿到 800 就会重新生成二维码。
+    const sessionRef = useRef(0)
     const timerRef = useRef<number | null>(null)
     const startRef = useRef<() => Promise<void>>(async () => {})
     const onSuccessRef = useRef(onSuccess)
@@ -22,11 +25,11 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
     onSuccessRef.current = onSuccess
 
     const stopPolling = useCallback(() => {
+        sessionRef.current += 1
         if (timerRef.current !== null) {
             window.clearTimeout(timerRef.current)
             timerRef.current = null
         }
-        pollKeyRef.current = null
     }, [])
 
     const startQrLogin = useCallback(async () => {
@@ -34,28 +37,48 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
             return
         }
         stopPolling()
+        const session = sessionRef.current
         setQrState({ kind: "loading" })
         try {
-            const session = await createQrSession()
-            pollKeyRef.current = session.key
+            const created = await createQrSession()
+            // 生成期间被重置或重新开始：这次结果直接丢弃
+            if (session !== sessionRef.current) {
+                return
+            }
             setQrState({
                 kind: "waiting",
-                qrimg: session.qrimg,
+                qrimg: created.qrimg,
                 hint: "请使用网易云 App 扫码",
             })
 
             const tick = async () => {
-                const key = pollKeyRef.current
-                if (!key) {
+                if (session !== sessionRef.current) {
                     return
                 }
                 try {
-                    const code = await pollQrLogin(key)
+                    const code = await pollQrLogin(created.key)
+                    if (session !== sessionRef.current) {
+                        return
+                    }
                     if (code === 803) {
                         succeededRef.current = true
                         stopPolling()
                         setQrState({ kind: "idle" })
-                        await onSuccessRef.current()
+                        try {
+                            await onSuccessRef.current()
+                        } catch (error) {
+                            // 已确认但落库失败（没拿到 MUSIC_U）：放开守卫，
+                            // 让「刷新二维码」还能用，否则按钮彻底点不动
+                            succeededRef.current = false
+                            setQrState({
+                                kind: "error",
+                                message:
+                                    error instanceof Error &&
+                                    error.message.trim()
+                                        ? error.message
+                                        : "登录已确认，但没有拿到登录凭证",
+                            })
+                        }
                         return
                     }
                     if (code === 800) {
@@ -69,10 +92,16 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
                                 : prev,
                         )
                     }
+                    if (session !== sessionRef.current) {
+                        return
+                    }
                     timerRef.current = window.setTimeout(() => {
                         void tick()
                     }, QR_POLL_MS)
                 } catch (error) {
+                    if (session !== sessionRef.current) {
+                        return
+                    }
                     stopPolling()
                     // 803 但没拿到凭证时 pollQrLogin 会抛明确原因，原样展示
                     setQrState({
@@ -89,7 +118,12 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
                 void tick()
             }, QR_POLL_MS)
         } catch {
-            setQrState({ kind: "error", message: "无法生成二维码，请确认 API 可用" })
+            if (session === sessionRef.current) {
+                setQrState({
+                    kind: "error",
+                    message: "无法生成二维码，请确认 API 可用",
+                })
+            }
         }
     }, [stopPolling])
 
