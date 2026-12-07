@@ -113,15 +113,27 @@ async function checkQrLogin(key: string): Promise<QrCheckData> {
 }
 
 // 803 时写入 cookie；第三方源 cookie 可能包在 data 里，两层都取
+let lastNmtid: string | null = null
+
+/** 提取 NMTID 指纹，用来判断 check 是否还在同一个 163 会话上 */
+function nmtidOf(cookie: string | null | undefined): string | null {
+    const matched = /NMTID=([^;]+)/.exec(cookie ?? "")
+    return matched?.[1] ?? null
+}
+
 async function pollQrLogin(key: string): Promise<number> {
     const data = await checkQrLogin(key)
     const code = data.code ?? 0
+    const nmtid = nmtidOf(data.cookie ?? data.data?.cookie)
     loginLog("qr/check 返回", {
         key: key.slice(0, 8) + "…",
         code,
         message: data.message,
-        hasCookie: Boolean(data.cookie ?? data.data?.cookie),
+        nmtid: nmtid ? nmtid.slice(0, 10) : "none",
+        // true 说明后端换了会话，二维码确认不可能落到我们这条链上
+        会话漂移: lastNmtid != null && nmtid != null && nmtid !== lastNmtid,
     })
+    lastNmtid = nmtid ?? lastNmtid
     // 任何 code 都可能把会话 cookie 带回来，先看有没有 MUSIC_U
     const loginCookie = pickLoginCookie(data)
     if (loginCookie) {

@@ -405,19 +405,27 @@ async function neteaseLoginRequest<T>(options: {
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
 }): Promise<T> {
-    // 通道选择与 26.11.15 一致（那版扫码是可用的，不要动）：
-    // - 内置模式：登录走外部源，因为宿主 eapi 在设备指纹下不签发 MUSIC_U
-    // - 对接模式：登录走内置直连，外部源只服务业务接口
-    if (getApiSettings().mode === "integrated") {
+    // 登录必须走内置直连。
+    // 实测外部源（api.miomoe.cn）每次请求都会新建一个 163 会话：连传回去的
+    // NMTID 都不复用，check 三次拿到三个不同 NMTID。二维码的确认结果写在
+    // 「创建 key 的那个会话」上，check 换会话就永远看不到 802/803——
+    // 表现就是手机端登录成功、App 一直 801 到过期。
+    // 内置直连由宿主 cookie jar 保持同一会话，才可能拿到 803 与 MUSIC_U。
+    try {
+        return await neteaseRequest<T>({
+            path: options.path,
+            params: options.params,
+            method: options.method,
+            checkCode: false,
+            skipCache: true,
+        })
+    } catch (error) {
+        loginLog("登录内置通道失败，退回外部源", {
+            path: options.path,
+            message: error instanceof Error ? error.message : String(error),
+        })
         return neteaseExternalRequest<T>({ ...options, realIp: false })
     }
-    return neteaseRequest<T>({
-        path: options.path,
-        params: options.params,
-        method: options.method,
-        checkCode: false,
-        skipCache: true,
-    })
 }
 
 export { neteaseExternalRequest, neteaseLoginRequest }

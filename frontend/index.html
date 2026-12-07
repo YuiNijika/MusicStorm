@@ -302,6 +302,31 @@
       </div>
     </div>
     <div id="root"></div>
+    <!-- 启动看门狗：脚本报错 / 未处理拒绝 / 超过 8 秒未就绪，都撤掉启动骨架，
+         否则任何早期异常都会被这张不透明的骨架盖住，看起来就是「卡在准备音乐库」 -->
+    <script>
+      ;(function () {
+        var splash = document.getElementById("boot-loading")
+        function reveal(reason) {
+          if (!splash || !splash.isConnected) {
+            return
+          }
+          splash.remove()
+          if (reason) {
+            console.error("[boot] " + reason)
+          }
+        }
+        window.addEventListener("error", function (event) {
+          reveal("脚本错误：" + (event.message || "unknown"))
+        })
+        window.addEventListener("unhandledrejection", function (event) {
+          reveal("未处理的 Promise 拒绝：" + String(event.reason))
+        })
+        window.setTimeout(function () {
+          reveal("启动超过 8 秒仍未就绪")
+        }, 8000)
+      })()
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
