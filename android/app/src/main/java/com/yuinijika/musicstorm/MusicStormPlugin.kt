@@ -1479,6 +1479,9 @@ class MusicStormPlugin : KSMPlugin {
                 method = method,
                 headers = headers,
                 body = if (method == "POST") payload.optString("body") else "",
+                // 与桌面端一致：挂 jar，宿主把 Set-Cookie 收进 jar 后由插件回读。
+                // SDK 的响应头只回 content-type，不挂 jar 就永远拿不到 MUSIC_U / __csrf。
+                jarId = NETEASE_COOKIE_JAR,
                 userAgent = userAgent,
                 referer = referer,
                 cookieHeader = cookie
@@ -1494,11 +1497,23 @@ class MusicStormPlugin : KSMPlugin {
             throw KSMHostException("RESOURCE_LIMIT", "响应过大。")
         }
         val cookies = JSONArray()
-        for (header in response.headers) {
-            if (!header.name.equals("set-cookie", ignoreCase = true)) {
-                continue
+        try {
+            host.getCookies(NETEASE_COOKIE_JAR, url)?.forEach { item ->
+                if (item.name.isNotEmpty()) {
+                    cookies.put("${item.name}=${item.value}")
+                }
             }
-            cookies.put(header.value.substringBefore(';'))
+            host.clearCookies(NETEASE_COOKIE_JAR, url)
+        } catch (_: Exception) {
+            // jar 不可用时退回响应头解析
+        }
+        if (cookies.length() == 0) {
+            for (header in response.headers) {
+                if (!header.name.equals("set-cookie", ignoreCase = true)) {
+                    continue
+                }
+                cookies.put(header.value.substringBefore(';'))
+            }
         }
         return JSONObject()
             .put("status", response.status)
@@ -1631,6 +1646,9 @@ class MusicStormPlugin : KSMPlugin {
         const val PERMISSION = "app.musicstorm"
         const val EVENT = "app.musicstorm.event"
         private const val MAX_COVER_BYTES = 16 * 1024 * 1024
+
+        /** 网易云内置 API 的宿主 cookie jar，与桌面端 kNeteaseCookieJar 对应 */
+        private const val NETEASE_COOKIE_JAR = "musicstorm-netease"
 
         private val AUDIO_EXTENSIONS = setOf(
             "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "ape"
