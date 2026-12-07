@@ -388,20 +388,5 @@ async function neteaseExternalRequest<T>(options: {
  * 在宿主的设备指纹下只回设备标识、不签发 MUSIC_U（实测）。其余接口仍走
  * 当前模式，登录拿到的 MUSIC_U 用同一枚 deviceId，内置请求照样有效。
  */
-async function neteaseLoginRequest<T>(options: {
-    path: string
-    params?: Record<string, string | number | boolean | undefined>
-    method?: "GET" | "POST"
-}): Promise<T> {
-    // 登录一律走内置直连，与 v26.11.15 一致。
-    // 内置 eapi/weapi 用固定 deviceId 识别客户端，会话稳定，扫码确认能拿到 802/803；
-    // 走外部源（api.miomoe.cn）时后端每次请求都新建 163 会话，
-    // 确认结果写在旧会话上，check 永远只能拿到 801，验证码接口也只回假成功。
-    return neteaseRequest<T>({
-        path: options.path,
-        params: options.params,
-        method: options.method,
-    })
-}
 
-export { neteaseExternalRequest, neteaseLoginRequest }
+export { neteaseExternalRequest }
