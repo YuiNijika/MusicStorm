@@ -21,6 +21,8 @@ export type QrLoginControllerOptions = {
     onState: (state: QrUiState) => void
     /** 凭证是否已落库；800（二维码过期）时用来兜底丢失的 803 */
     isLoggedIn?: () => boolean
+    /** 链路日志；由调用方注入，状态机本身不依赖任何模块 */
+    onTrace?: (step: string, detail?: unknown) => void
     /** 轮询间隔，默认 2s */
     intervalMs?: number
     setTimeoutFn?: (handler: () => void, ms: number) => number
@@ -47,6 +49,7 @@ function createQrLoginController(
     options: QrLoginControllerOptions,
 ): QrLoginController {
     const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS
+    const trace = options.onTrace ?? (() => {})
     const scheduleTimer =
         options.setTimeoutFn ??
         ((handler: () => void, ms: number) =>
@@ -62,6 +65,11 @@ function createQrLoginController(
 
     function emit(next: QrUiState): void {
         state = next
+        trace("state", {
+            kind: next.kind,
+            ...(next.kind === "waiting" ? { code: next.code } : {}),
+            ...(next.kind === "error" ? { message: next.message } : {}),
+        })
         options.onState(next)
     }
 
@@ -90,17 +98,22 @@ function createQrLoginController(
 
     async function tick(gen: number, key: string): Promise<void> {
         if (gen !== generation) {
+            trace("tick 丢弃", { reason: "会话已作废", gen, current: generation })
             return
         }
         let code: number
         try {
             code = await options.poll(key)
+            trace("poll 返回", { code, gen })
         } catch (error) {
             if (gen !== generation) {
                 return
             }
             invalidate()
             phase = "error"
+            trace("poll 抛错", {
+                message: error instanceof Error ? error.message : String(error),
+            })
             emit({
                 kind: "error",
                 message:
@@ -117,6 +130,7 @@ function createQrLoginController(
         }
 
         if (code === 803) {
+            trace("收到 803", { action: "按成功收尾" })
             await finishSuccess()
             return
         }
@@ -124,7 +138,9 @@ function createQrLoginController(
         if (code === 800) {
             // 手机端确认后 803 有可能被丢掉（请求超时/重试），下一次检查就是 800。
             // 只要凭证已经落库，就按成功处理，绝不能再开一张码。
-            if (options.isLoggedIn?.()) {
+            const loggedIn = Boolean(options.isLoggedIn?.())
+            trace("收到 800", { loggedIn, action: loggedIn ? "凭证已落库，按成功收尾" : "重开二维码" })
+            if (loggedIn) {
                 await finishSuccess()
                 return
             }
@@ -149,12 +165,17 @@ function createQrLoginController(
     }
 
     async function finishSuccess(): Promise<void> {
+        trace("finishSuccess 开始")
         phase = "done"
         invalidate()
         emit({ kind: "idle" })
         try {
             await options.onSuccess()
+            trace("finishSuccess 完成")
         } catch (error) {
+            trace("onSuccess 抛错", {
+                message: error instanceof Error ? error.message : String(error),
+            })
             // 收尾出错也要放开状态，让用户还能点刷新
             phase = "idle"
             emit({
@@ -168,6 +189,7 @@ function createQrLoginController(
     }
 
     async function begin(): Promise<void> {
+        trace("begin 创建会话")
         invalidate()
         const gen = generation
         phase = "running"
@@ -189,8 +211,10 @@ function createQrLoginController(
             return
         }
         if (gen !== generation) {
+            trace("会话创建结果被丢弃", { gen, current: generation })
             return
         }
+        trace("会话就绪", { key: session.key.slice(0, 8) + "…" })
 
         emit({
             kind: "waiting",
@@ -201,7 +225,9 @@ function createQrLoginController(
     }
 
     function start(): void {
+        trace("start 调用", { phase })
         if (phase === "running" || phase === "done") {
+            trace("start 被忽略", { phase })
             return
         }
         void begin()
@@ -215,6 +241,7 @@ function createQrLoginController(
     }
 
     function stop(): void {
+        trace("stop 调用", { phase })
         invalidate()
         if (phase === "running") {
             phase = "idle"
@@ -222,6 +249,7 @@ function createQrLoginController(
     }
 
     function reset(): void {
+        trace("reset 调用", { phase })
         invalidate()
         phase = "idle"
         emit({ kind: "idle" })

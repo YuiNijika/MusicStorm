@@ -1,3 +1,5 @@
+import { loginLog } from "./login-log.ts"
+
 // Cookie 存取对齐 YesPlayMusic/src/utils/auth.js；CloudMusicAPI 跨域时通过 query.cookie 透传 MUSIC_U
 
 type NeteaseCredentials = {
@@ -31,6 +33,7 @@ function setCookiesFromApi(cookieString: string): void {
         return
     }
 
+    const names: string[] = []
     const segments = raw.includes(";;")
         ? raw.split(";;")
         : raw.split(/;(?=\s*[\w-]+=)/)
@@ -58,7 +61,9 @@ function setCookiesFromApi(cookieString: string): void {
             markMusicUWrite(value)
         }
         window.localStorage.setItem(`cookie-${key}`, value)
+        names.push(key)
     }
+    loginLog("cookie 落库", { names })
 }
 
 function getCookie(key: string): string | null {

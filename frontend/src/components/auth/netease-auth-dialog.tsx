@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 
 import { useQrLogin } from "@/hooks/use-qr-login"
+import { dumpLoginLogs, loginLog } from "@/lib/netease/login-log"
 import { completeNeteaseLogin } from "@/lib/netease/login-success"
 import { useNeteaseSession } from "@/hooks/use-netease-session"
 import { loginWithEmail } from "@/lib/netease/auth-email"
@@ -58,7 +59,12 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
     const sendingRef = useRef(false)
     const loggingInRef = useRef(false)
 
+    useEffect(() => {
+        loginLog("弹窗状态", { open, tab })
+    }, [open, tab])
+
     const handleSuccess = async () => {
+        loginLog("handleSuccess 进入")
         // 凭证落库即视为成功：资料接口失败只影响昵称，不能影响「已登录」这件事
         await completeNeteaseLogin({
             refresh,
@@ -394,6 +400,29 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                             <p className="-mt-2 text-[10px] tabular-nums text-muted-foreground/60">
                                 检查状态 {qrState.code}
                             </p>
+                        ) : null}
+                        {qrState.kind === "error" ? (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const lines = dumpLoginLogs()
+                                    void navigator.clipboard
+                                        ?.writeText(lines.join("\n"))
+                                        .then(() =>
+                                            notifySuccess("登录日志已复制", {
+                                                description: `${lines.length} 行`,
+                                            }),
+                                        )
+                                        .catch(() =>
+                                            notifyError("复制失败", {
+                                                description: "请在开发者工具里执行 dumpLoginLogs()",
+                                            }),
+                                        )
+                                }}
+                                className="text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+                            >
+                                复制登录日志
+                            </button>
                         ) : null}
                         <button
                             type="button"

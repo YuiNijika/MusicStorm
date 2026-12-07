@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 
 import { createQrSession, pollQrLogin } from "@/lib/netease/auth"
 import { isNeteaseLoggedIn } from "@/lib/netease/auth-cookie"
+import { loginLog } from "@/lib/netease/login-log"
 import { markLoginSucceeded } from "@/lib/netease/session-guard"
 import {
     createQrLoginController,
@@ -31,6 +32,7 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
                 },
                 onState: setQrState,
                 isLoggedIn: isNeteaseLoggedIn,
+                onTrace: loginLog,
             }),
         [],
     )

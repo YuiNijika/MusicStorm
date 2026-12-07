@@ -4,6 +4,7 @@ import {
     apiCacheSet,
     withInflight,
 } from "@/lib/netease/api-cache"
+import { loginLog } from "@/lib/netease/login-log"
 import {
     DEFAULT_BASE_URL,
     getApiSettings,
@@ -190,6 +191,13 @@ async function fetchExternal<T>(
     // 登录凭证经 URL cookie 参数透传（auth-cookie 体系），不依赖浏览器 cookie；
     // 桌面端走宿主代理：webview 的 fetch 会被 CORS 拦（官方源不回 ACAO），
     // 代理还能顺带拿到 Set-Cookie。浏览器（网页版）继续用 fetch。
+    loginLog("外部源请求", {
+        method: isPost ? "POST" : "GET",
+        host: url.host,
+        path: url.pathname,
+        channel: isTauriRuntime() ? "native" : "fetch",
+        hasCookie: Boolean(cookie),
+    })
     let raw: unknown
     if (isTauriRuntime()) {
         const native = await nativeHttpRequest({
