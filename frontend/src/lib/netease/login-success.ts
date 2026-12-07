@@ -1,47 +1,41 @@
-// 登录成功收尾。抽成纯函数是为了能被自动化测试覆盖：
-// 之前这里直接 `await refresh()`，资料接口一抛错就整条成功链路失败——
-// 明明凭证已经写进 localStorage，却既不弹成功提示、也不关弹窗，
-// 用户看到的就是「扫完没反应，二维码又刷了一张」。
+// 登录成功收尾。
+// 行为对齐老版本：收到 803（手机端已确认）就当作登录成功——先给提示、先关弹窗，
+// 资料接口只负责补昵称，失败不能倒扣成功，更不能抛错让调用方把状态打成 error。
+// 之前这里 `await refresh()` 一抛错就整条链路失败，用户看到的是「扫完没反应、又刷一张码」。
 
 type LoginProfile = { nickname?: string } | null
 
 export type CompleteLoginDeps = {
-    /** 拉一次账号资料；失败允许抛错 */
+    /** 拉一次账号资料；允许抛错 */
     refresh: () => Promise<LoginProfile>
-    /** 凭证是否已经落到本地 */
+    /** 凭证是否已经落到本地（只用于诊断日志） */
     isLoggedIn: () => boolean
     notify: (description?: string) => void
     close: () => void
 }
 
-const MISSING_COOKIE_MESSAGE =
-    "登录已确认，但没有拿到 MUSIC_U 登录凭证。请重试，或改用「Cookie」方式粘贴登录"
+async function completeNeteaseLogin(
+    deps: CompleteLoginDeps,
+): Promise<{ loggedIn: boolean }> {
+    const loggedInBefore = deps.isLoggedIn()
 
-async function completeNeteaseLogin(deps: CompleteLoginDeps): Promise<void> {
-    // 凭证已落库：立刻给反馈并关窗，资料接口只是锦上添花，失败不能倒扣成功
-    if (deps.isLoggedIn()) {
-        deps.notify()
-        deps.close()
-        try {
-            await deps.refresh()
-        } catch {
-            // 昵称拿不到就算了
-        }
-        return
-    }
-
-    // 凭证还没落库：靠资料接口兜底（部分源要在 profile 之后才下发 cookie）
-    let profile: LoginProfile = null
-    try {
-        profile = await deps.refresh()
-    } catch {
-        profile = null
-    }
-    if (!profile && !deps.isLoggedIn()) {
-        throw new Error(MISSING_COOKIE_MESSAGE)
-    }
-    deps.notify(profile?.nickname)
+    // 先给反馈、先关窗：803 已经代表授权成功，后面的事都不能挡住这一步
+    deps.notify()
     deps.close()
+
+    try {
+        // 只用来补昵称/刷新会话，失败无所谓
+        await deps.refresh()
+    } catch {
+        // 资料接口挂了不影响「已登录」
+    }
+
+    const loggedIn = loggedInBefore || deps.isLoggedIn()
+    if (!loggedIn) {
+        // 只记录，不抛错：老版本也是这样，弹窗必须关掉
+        console.warn("[auth] 扫码已确认，但没有拿到 MUSIC_U")
+    }
+    return { loggedIn }
 }
 
-export { completeNeteaseLogin, MISSING_COOKIE_MESSAGE }
+export { completeNeteaseLogin }

@@ -107,12 +107,13 @@ async function pollQrLogin(key: string): Promise<number> {
             setCookiesFromApi(fallback)
         }
     }
+    // 803 就是「手机端已确认」：即使没解析到 MUSIC_U 也不能抛错。
+    // 抛错会让状态机把成功当失败——弹窗既不提示成功也不关闭，
+    // 用户看到的就是「扫完又刷了一张码」。老版本这里就是直接返回 code。
     if (!isNeteaseLoggedIn()) {
-        const names = cookieNamesFromPayload(data)
-        throw new Error(
-            names.length > 0
-                ? `扫码已确认，但接口只回了 ${names.join("、")}，没有 MUSIC_U。请改用「Cookie」方式粘贴登录`
-                : "扫码已确认，但接口没有返回任何 cookie。请改用「Cookie」方式粘贴登录，或在设置里换一个支持扫码登录的 API 源",
+        console.warn(
+            "[auth] 扫码已确认，但没有解析到 MUSIC_U",
+            cookieNamesFromPayload(data),
         )
     }
     return code
