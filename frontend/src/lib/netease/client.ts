@@ -393,16 +393,23 @@ async function neteaseLoginRequest<T>(options: {
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
 }): Promise<T> {
-    if (getApiSettings().mode === "integrated") {
-        return neteaseExternalRequest<T>(options)
+    // 登录类接口一律先走外部源：宿主代理的 eapi 在设备指纹下扫码只回设备标识，
+    // 不签发 MUSIC_U（实测），走内置通道会出现「803 了但没登录」。
+    try {
+        return await neteaseExternalRequest<T>(options)
+    } catch (error) {
+        // 对接模式本身就是外部源，失败没有别的通道可退
+        if (getApiSettings().mode === "integrated") {
+            throw error
+        }
+        return neteaseRequest<T>({
+            path: options.path,
+            params: options.params,
+            method: options.method,
+            checkCode: false,
+            skipCache: true,
+        })
     }
-    return neteaseRequest<T>({
-        path: options.path,
-        params: options.params,
-        method: options.method,
-        checkCode: false,
-        skipCache: true,
-    })
 }
 
 export { neteaseExternalRequest, neteaseLoginRequest }

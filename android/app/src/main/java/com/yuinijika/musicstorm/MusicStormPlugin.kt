@@ -150,6 +150,8 @@ class MusicStormPlugin : KSMPlugin {
             "bilibili_cache_audio" ->
                 bilibiliCacheAudio(context, payload)
             "netease_http_post" -> neteaseHttpPost(context, payload)
+            "netease_http_request" ->
+                neteaseHttpProxy(context, payload, generic = true)
             "ffmpeg_detect" -> ffmpegDetect(context)
             "ffmpeg_validate" -> ffmpegValidate(context, payload)
             "ffmpeg_set_path" -> ffmpegSetPath(context, payload)
@@ -1420,18 +1422,39 @@ class MusicStormPlugin : KSMPlugin {
     private fun neteaseHttpPost(
         context: KSMPluginContext,
         payload: JSONObject
+    ): Any = neteaseHttpProxy(context, payload, generic = false)
+
+    /**
+     * 网易云请求代理。generic=true 对应 netease_http_request：
+     * 支持 GET、放行官方外部 API 域（对接模式下所有接口都走这里）。
+     * 桌面端两种命令共用一份实现，Android 之前只实现了 POST 版本，
+     * 导致对接模式下每个请求都报 NOT_SUPPORTED。
+     */
+    private fun neteaseHttpProxy(
+        context: KSMPluginContext,
+        payload: JSONObject,
+        generic: Boolean
     ): Any {
         val url = payload.optString("url").trim()
         val allowed =
             url.startsWith("https://music.163.com/") ||
                 url.startsWith("https://interface.music.163.com/") ||
                 url.startsWith("https://interface3.music.163.com/") ||
-                url.startsWith("https://interfacepc.music.163.com/")
+                url.startsWith("https://interfacepc.music.163.com/") ||
+                (generic && url.startsWith("https://api.miomoe.cn/"))
         if (!allowed) {
             throw KSMHostException(
                 "INVALID_ARGS",
                 "不允许的网易云请求域名。"
             )
+        }
+        val method = if (generic) {
+            payload.optString("method").trim().uppercase().ifEmpty { "GET" }
+        } else {
+            "POST"
+        }
+        if (method != "GET" && method != "POST") {
+            throw KSMHostException("INVALID_ARGS", "不支持的请求方法。")
         }
         val host = context.hostServices ?: throw KSMHostException(
             "NOT_SUPPORTED",
@@ -1453,9 +1476,9 @@ class MusicStormPlugin : KSMPlugin {
         val response = host.httpRequest(
             KSMHttpRequestSpec(
                 url = url,
-                method = "POST",
+                method = method,
                 headers = headers,
-                body = payload.optString("body"),
+                body = if (method == "POST") payload.optString("body") else "",
                 // 必须挂 jar：宿主只把 Set-Cookie 收进 jar，不回传响应头。
                 // 不挂的话匿名会话的 NMTID / __csrf 全丢，接口会返回 HTML
                 // 风控页，前端解析时就是「内置 API 响应不是 JSON」
