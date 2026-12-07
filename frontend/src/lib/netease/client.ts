@@ -395,20 +395,23 @@ async function neteaseLoginRequest<T>(options: {
 }): Promise<T> {
     // 登录类接口一律先走外部源：宿主代理的 eapi 在设备指纹下扫码只回设备标识，
     // 不签发 MUSIC_U（实测），走内置通道会出现「803 了但没登录」。
+    let externalError: unknown = null
     try {
         return await neteaseExternalRequest<T>(options)
     } catch (error) {
-        // 对接模式本身就是外部源，失败没有别的通道可退
-        if (getApiSettings().mode === "integrated") {
-            throw error
-        }
-        return neteaseRequest<T>({
+        externalError = error
+    }
+    // 外部源不通时退回内置通道：两边都试过才有资格报错
+    try {
+        return await neteaseRequest<T>({
             path: options.path,
             params: options.params,
             method: options.method,
             checkCode: false,
             skipCache: true,
         })
+    } catch {
+        throw externalError
     }
 }
 

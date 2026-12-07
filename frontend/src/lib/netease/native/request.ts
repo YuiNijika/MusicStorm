@@ -457,14 +457,39 @@ async function nativeHttpRequest(input: {
     if (!isTauriRuntime()) {
         throw new Error("宿主 HTTP 代理仅在桌面应用中可用")
     }
-    return invoke<NativeHttpResult>("netease_http_request", {
-        url: input.url,
-        method: input.method ?? "GET",
-        body: input.body ?? "",
-        cookie: input.cookie ?? "",
-        userAgent: input.userAgent ?? null,
-        referer: input.referer ?? null,
-    })
+    const method = input.method ?? "GET"
+    try {
+        return await invoke<NativeHttpResult>("netease_http_request", {
+            url: input.url,
+            method,
+            body: input.body ?? "",
+            cookie: input.cookie ?? "",
+            userAgent: input.userAgent ?? null,
+            referer: input.referer ?? null,
+        })
+    } catch (error) {
+        // 宿主没实现通用代理（旧版 Android 插件）时退回 fetch：
+        // 外部源若允许跨域，登录/搜索仍能走通，不至于整条链路瘫痪
+        if (!/NOT_SUPPORTED|not implemented|is unavailable/i.test(
+            error instanceof Error ? error.message : String(error),
+        )) {
+            throw error
+        }
+        console.warn("[netease] 宿主不支持通用代理，退回 fetch", error)
+        const response = await fetch(input.url, {
+            method,
+            headers: input.body
+                ? { "Content-Type": "application/x-www-form-urlencoded" }
+                : undefined,
+            body: input.body || undefined,
+            credentials: "omit",
+        })
+        return {
+            status: response.status,
+            body: await response.text(),
+            cookies: [],
+        }
+    }
 }
 
 export { isTauriRuntime, nativeHttpRequest, nativeNeteaseRequest }
