@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
 import { createQrSession, pollQrLogin } from "@/lib/netease/auth"
+import { isNeteaseLoggedIn } from "@/lib/netease/auth-cookie"
+import { markLoginSucceeded } from "@/lib/netease/session-guard"
 import {
     createQrLoginController,
     type QrUiState,
@@ -22,8 +24,13 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
             createQrLoginController({
                 createSession: createQrSession,
                 poll: pollQrLogin,
-                onSuccess: () => onSuccessRef.current(),
+                onSuccess: () => {
+                    // 成功后的静默期：挡住晚到的「未登录」信号自动弹窗重扫码
+                    markLoginSucceeded()
+                    return onSuccessRef.current()
+                },
                 onState: setQrState,
+                isLoggedIn: isNeteaseLoggedIn,
             }),
         [],
     )

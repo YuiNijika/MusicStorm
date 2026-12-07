@@ -28,7 +28,10 @@ function deferred<T>(): Deferred<T> {
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve))
 
-function createHarness(options: { failSuccess?: boolean } = {}) {
+function createHarness(
+    options: { failSuccess?: boolean; loggedIn?: boolean } = {},
+) {
+    let loggedIn = options.loggedIn ?? false
     const timers = new Map<number, () => void>()
     const created: string[] = []
     const polled: string[] = []
@@ -58,6 +61,7 @@ function createHarness(options: { failSuccess?: boolean } = {}) {
             }
         },
         onState: (state) => states.push(state),
+        isLoggedIn: () => loggedIn,
         intervalMs: 1_000,
         setTimeoutFn: (handler) => {
             const id = timerSeq++
@@ -79,6 +83,9 @@ function createHarness(options: { failSuccess?: boolean } = {}) {
 
     return {
         controller,
+        setLoggedIn: (value: boolean) => {
+            loggedIn = value
+        },
         created,
         polled,
         states,
@@ -252,4 +259,35 @@ test("reset 之后可以重新开始（关闭再打开弹窗）", async () => {
     h.controller.start()
     await flush()
     assert.deepEqual(h.created, ["k1", "k2"])
+})
+
+test("800 但凭证已落库：按成功处理，不再生成新二维码", async () => {
+    const h = createHarness()
+    h.controller.start()
+    await flush()
+    h.fireTimer()
+    await flush()
+
+    // 手机端已确认、cookie 已写入，但 803 那次检查丢了，下一次拿到 800
+    h.setLoggedIn(true)
+    h.polls[0]!.resolve(800)
+    await flush()
+
+    assert.equal(h.successCount, 1)
+    assert.deepEqual(h.created, ["k1"], "不得再开新码")
+    assert.equal(h.lastState()?.kind, "idle")
+    assert.equal(h.timers.size, 0)
+})
+
+test("800 且未登录：仍然按过期重开一张", async () => {
+    const h = createHarness()
+    h.controller.start()
+    await flush()
+    h.fireTimer()
+    await flush()
+    h.polls[0]!.resolve(800)
+    await flush()
+
+    assert.deepEqual(h.created, ["k1", "k2"])
+    assert.equal(h.successCount, 0)
 })

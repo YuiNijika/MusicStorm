@@ -389,6 +389,12 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                                     ? qrState.message
                                     : "使用网易云 App 扫一扫"}
                         </p>
+                        {qrState.kind === "waiting" &&
+                        qrState.code != null ? (
+                            <p className="-mt-2 text-[10px] tabular-nums text-muted-foreground/60">
+                                检查状态 {qrState.code}
+                            </p>
+                        ) : null}
                         <button
                             type="button"
                             onClick={() => refreshQrLogin()}

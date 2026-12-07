@@ -6,7 +6,7 @@
 export type QrUiState =
     | { kind: "idle" }
     | { kind: "loading" }
-    | { kind: "waiting"; qrimg: string; hint: string }
+    | { kind: "waiting"; qrimg: string; hint: string; code?: number }
     | { kind: "error"; message: string }
 
 export type QrLoginSession = {
@@ -19,6 +19,8 @@ export type QrLoginControllerOptions = {
     poll: (key: string) => Promise<number>
     onSuccess: () => void | Promise<void>
     onState: (state: QrUiState) => void
+    /** 凭证是否已落库；800（二维码过期）时用来兜底丢失的 803 */
+    isLoggedIn?: () => boolean
     /** 轮询间隔，默认 2s */
     intervalMs?: number
     setTimeoutFn?: (handler: () => void, ms: number) => number
@@ -115,36 +117,54 @@ function createQrLoginController(
         }
 
         if (code === 803) {
-            phase = "done"
-            invalidate()
-            emit({ kind: "idle" })
-            try {
-                await options.onSuccess()
-            } catch (error) {
-                // 已确认但没拿到凭证：放开状态，让用户还能点刷新
-                phase = "idle"
-                emit({
-                    kind: "error",
-                    message:
-                        error instanceof Error && error.message.trim()
-                            ? error.message
-                            : "登录已确认，但没有拿到登录凭证",
-                })
-            }
+            await finishSuccess()
             return
         }
 
         if (code === 800) {
-            // 二维码过期：开一张新的（只有当前这条链能触发）
+            // 手机端确认后 803 有可能被丢掉（请求超时/重试），下一次检查就是 800。
+            // 只要凭证已经落库，就按成功处理，绝不能再开一张码。
+            if (options.isLoggedIn?.()) {
+                await finishSuccess()
+                return
+            }
+            // 真过期：开一张新的（只有当前这条链能触发）
             void begin()
             return
         }
 
-        if (code === 802 && state.kind === "waiting") {
-            emit({ ...state, hint: "已扫码，请在手机上确认" })
+        if (state.kind === "waiting") {
+            // 把最近一次检查码留在状态里，界面能显示到底卡在哪一步
+            emit({
+                ...state,
+                hint:
+                    code === 802
+                        ? "已扫码，请在手机上确认"
+                        : state.hint,
+                code,
+            })
         }
 
         schedule(gen, key)
+    }
+
+    async function finishSuccess(): Promise<void> {
+        phase = "done"
+        invalidate()
+        emit({ kind: "idle" })
+        try {
+            await options.onSuccess()
+        } catch (error) {
+            // 收尾出错也要放开状态，让用户还能点刷新
+            phase = "idle"
+            emit({
+                kind: "error",
+                message:
+                    error instanceof Error && error.message.trim()
+                        ? error.message
+                        : "登录已确认，但没有拿到登录凭证",
+            })
+        }
     }
 
     async function begin(): Promise<void> {
