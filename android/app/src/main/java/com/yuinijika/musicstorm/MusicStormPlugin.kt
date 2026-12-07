@@ -1495,10 +1495,12 @@ class MusicStormPlugin : KSMPlugin {
             }
         }
         val trimmed = responseBody.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
+        // 只有整段连 { / [ 都没有时才认为不是 JSON：响应前面可能带 BOM、
+        // 空行甚至后端 warning 文本，交给前端从第一个 { 起截取解析
         if (
             trimmed.isNotEmpty() &&
-            trimmed.first() != '{' &&
-            trimmed.first() != '['
+            !trimmed.contains('{') &&
+            !trimmed.contains('[')
         ) {
             // 非 JSON 基本就是风控页 / 网关错误页，把状态和内容带出来，别只报「不是 JSON」
             val contentType = response.headers

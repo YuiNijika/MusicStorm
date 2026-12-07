@@ -314,12 +314,21 @@ function parseProxyBody<T>(path: string, response: ProxyResponse): T {
 
     let parsed: unknown
     try {
-        // 部分宿主会给响应体带上 UTF-8 BOM，JSON.parse 会直接抛
-        const text = (response.body || "{}").replace(/^\uFEFF/, "").trim()
+        // 响应体前面可能挂着 BOM、空行、甚至 PHP 的 warning 输出，
+        // 直接 JSON.parse 会整段失败；从第一个 { 或 [ 起截，只解析真正的 JSON
+        const raw = (response.body || "").replace(/^\uFEFF/, "")
+        const start = raw.search(/[[{]/)
+        const text = (start > 0 ? raw.slice(start) : raw).trim()
         // 网易云封面仍是 http 地址，macOS WKWebView 会按 ATS 拒绝，统一升级后再透传
         parsed = upgradeNeteaseUrls(JSON.parse(text || "{}"))
     } catch {
-        const snippet = response.body.replace(/^\uFEFF/, "").trim().slice(0, 80)
+        const raw = (response.body || "").replace(/^\uFEFF/, "").trim()
+        const snippet = raw
+            .slice(0, 120)
+            // 控制字符会让报错在 toast 里变成空白，转成可见形式
+            .replace(/[\u0000-\u001F\u007F]/g, (ch) =>
+                `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`,
+            )
         throw new Error(
             snippet
                 ? `内置 API 响应不是 JSON: ${snippet}`
