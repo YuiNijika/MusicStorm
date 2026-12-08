@@ -6,6 +6,7 @@ import { loginWithEmail } from "@/lib/netease/auth-email"
 import { loginWithCellphone, sendCaptcha } from "@/lib/netease/auth-phone"
 import {
     applyNeteaseCredentials,
+    isNeteaseLoggedIn,
     parseNeteaseCookieInput,
 } from "@/lib/netease/auth-cookie"
 import { openNeteaseRegister } from "@/lib/netease/open-register"
@@ -57,8 +58,16 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
     const loggingInRef = useRef(false)
 
     const handleSuccess = async () => {
-        await refresh()
-        notifySuccess("登录成功")
+        const profile = await refresh()
+        // 没真正写入 MUSIC_U 就不算登录成功，避免「弹了成功提示但仍未登录」
+        if (!isNeteaseLoggedIn()) {
+            throw new Error(
+                "登录已确认，但没有拿到 MUSIC_U。请重试，或改用「Cookie」方式登录",
+            )
+        }
+        notifySuccess("登录成功", {
+            description: profile?.nickname ?? undefined,
+        })
         onOpenChange(false)
     }
 

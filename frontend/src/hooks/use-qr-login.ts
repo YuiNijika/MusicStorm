@@ -72,9 +72,15 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
                     timerRef.current = window.setTimeout(() => {
                         void tick()
                     }, QR_POLL_MS)
-                } catch {
+                } catch (error) {
                     stopPolling()
-                    setQrState({ kind: "error", message: "登录检查失败，请重试" })
+                    setQrState({
+                        kind: "error",
+                        message:
+                            error instanceof Error && error.message
+                                ? error.message
+                                : "登录检查失败，请重试",
+                    })
                 }
             }
 

@@ -1,5 +1,7 @@
 // Cookie 存取对齐 YesPlayMusic/src/utils/auth.js；CloudMusicAPI 跨域时通过 query.cookie 透传 MUSIC_U
 
+import { ensureDeviceCookies } from "@/lib/netease/native/device-cookie"
+
 type NeteaseCredentials = {
     musicU: string
     csrf: string | null
@@ -22,42 +24,45 @@ function markMusicUWrite(value: string): void {
     }
 }
 
-// 兼容两种上游格式：
-// - CloudMusicAPI / 外部源：`a=1;;b=2`，双分号分隔整条 Set-Cookie
-// - 仅 `;` 分隔的 `name=value` 列表
+// 上游把多条 Set-Cookie 拼成一个字符串，分隔方式并不统一：
+// - CloudMusicAPI 原生：`a=1;;b=2`（双分号）
+// - api-next / 官方源：`a=1; Path=/;__csrf=…;;MUSIC_U=…`（单双分号混排，
+//   每条自带 `; Path=/`，按 `;;` 或单 `;` 切都会把后一项吃掉）
+// 因此不能按分隔符切，改为逐 token 扫描：cookie 属性直接跳过，其余
+// `name=value` 才是真正的 cookie。
+const COOKIE_ATTRIBUTES = new Set([
+    "Max-Age",
+    "Expires",
+    "Path",
+    "Domain",
+    "HttpOnly",
+    "Secure",
+    "SameSite",
+    "Priority",
+    "Partitioned",
+])
+
 function setCookiesFromApi(cookieString: string): void {
     const raw = cookieString.trim()
     if (!raw) {
         return
     }
 
-    const segments = raw.includes(";;")
-        ? raw.split(";;")
-        : raw.split(/;(?=\s*[\w-]+=)/)
-
-    for (const segment of segments) {
-        const pair = segment.split(";")[0]?.trim()
-        if (!pair) {
-            continue
-        }
+    for (const token of raw.split(/;+/)) {
+        const pair = token.trim()
         const eq = pair.indexOf("=")
         if (eq <= 0) {
             continue
         }
         const key = pair.slice(0, eq).trim()
-        const value = pair.slice(eq + 1).trim()
-        if (!key) {
+        if (!key || COOKIE_ATTRIBUTES.has(key)) {
             continue
         }
+        const value = pair.slice(eq + 1).trim()
         // 关键凭证绝不能被空值覆盖。
-        // 宿主代理会把「游客/匿名会话」响应的 Set-Cookie 一并带回来，其中
-        // MUSIC_U=（空）、__csrf=（空）是常态；而 user.ts 在一次资料请求后会把
-        // 整串 cookie 回写本地，空值就把刚登录拿到的真 MUSIC_U 抹掉，表现为
-        // 「登录成功但仍是未登录」。因此空值不覆盖已存在的非空值。
-        if (
-            !value &&
-            window.localStorage.getItem(`cookie-${key}`)
-        ) {
+        // 游客/匿名会话响应里的 MUSIC_U=（空）、__csrf=（空）是常态；
+        // 资料请求回写整串 cookie 时，空值会把刚登录拿到的真 MUSIC_U 抹掉。
+        if (!value && window.localStorage.getItem(`cookie-${key}`)) {
             continue
         }
         try {
@@ -219,9 +224,32 @@ function getNeteaseDeviceId(): string {
     }
 }
 
+const NNID_KEY = "netease-ntes-nnid"
+
+function getStableNnid(nuid: string): string {
+    try {
+        const cached = window.localStorage.getItem(NNID_KEY)
+        if (cached) {
+            return cached
+        }
+        const next = `${nuid},${Date.now()}`
+        window.localStorage.setItem(NNID_KEY, next)
+        return next
+    } catch {
+        return `${nuid},${Date.now()}`
+    }
+}
+
 function getNeteaseCookieParam(): string {
-    // deviceId 恒带：扫码登录前就要与后端对齐设备标识，登录态才绑定
-    const parts = [`deviceId=${getNeteaseDeviceId()}`]
+    // 设备 cookie 全量透传（deviceId/_ntes_nuid/WNMCID/MUSIC_A…）：
+    // 外部源每个请求都会补齐缺省字段，缺一项就换一套指纹，
+    // 扫码 key 与 check 对不上就会永远 801。登录路径不带 NMTID。
+    const jar = ensureDeviceCookies({}, { isLoginPath: true })
+    jar.deviceId = getNeteaseDeviceId()
+    // _ntes_nnid 必须稳定：ensureDeviceCookies 每次会写 Date.now()，
+    // 这样整串 cookie 每次都变，api_cache 的 cookie 指纹将永远不命中
+    jar._ntes_nnid = getStableNnid(jar._ntes_nuid ?? "")
+    const parts = Object.entries(jar).map(([key, value]) => `${key}=${value}`)
     const musicU = getCookie("MUSIC_U")
     if (musicU) {
         const csrf = getCookie("__csrf")

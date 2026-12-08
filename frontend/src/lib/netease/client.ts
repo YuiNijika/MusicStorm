@@ -383,10 +383,18 @@ async function neteaseExternalRequest<T>(options: {
 }
 
 /**
- * 登录类接口专用通道。
- * 内置模式下登录必须走外部源：宿主代理拿不到会话 cookie，而且 eapi 扫码
- * 在宿主的设备指纹下只回设备标识、不签发 MUSIC_U（实测）。其余接口仍走
- * 当前模式，登录拿到的 MUSIC_U 用同一枚 deviceId，内置请求照样有效。
+ * 登录握手专用通道：一律走外部 API 源。
+ * 内置宿主（Windows WinHTTP/schannel、Android）发出的同一个 eapi 请求，163 在
+ * 803 只回 MUSIC_R_T / __csrf，不签发 MUSIC_U；换成外部源的 undici/OpenSSL
+ * 通道，同样的设备与载荷能拿到完整 MUSIC_U。这里只把「换凭证」这一步绕开，
+ * 其余接口仍走当前模式，用同一枚 deviceId 携带 MUSIC_U 照样有效。
  */
+async function neteaseLoginRequest<T>(options: {
+    path: string
+    params?: Record<string, string | number | boolean | undefined>
+    method?: "GET" | "POST"
+}): Promise<T> {
+    return neteaseExternalRequest<T>(options)
+}
 
-export { neteaseExternalRequest }
+export { neteaseExternalRequest, neteaseLoginRequest }

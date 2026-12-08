@@ -1,5 +1,10 @@
-import { setCookiesFromApi } from "@/lib/netease/auth-cookie"
-import { NETEASE_PATHS, neteaseRequest } from "@/lib/netease/client"
+import {
+    cookieNamesFromPayload,
+    extractMusicUFromPayload,
+    isNeteaseLoggedIn,
+    setCookiesFromApi,
+} from "@/lib/netease/auth-cookie"
+import { NETEASE_PATHS, neteaseLoginRequest } from "@/lib/netease/client"
 import { qrTextToDataUrl } from "@/lib/qr-data-url"
 
 type QrKeyData = {
@@ -54,7 +59,7 @@ function logLoginResponse(label: string, payload: unknown): void {
 let lastLoggedQrCode: number | null = null
 
 async function fetchQrKey(): Promise<string> {
-    const data = await neteaseRequest<QrKeyData>({
+    const data = await neteaseLoginRequest<QrKeyData>({
         path: NETEASE_PATHS.loginQrKey,
         params: { timestamp: Date.now() },
     })
@@ -81,7 +86,7 @@ function resolveQrImage(qrimg: string, qrurl: string): string {
 
 async function createQrSession(): Promise<QrSession> {
     const key = await fetchQrKey()
-    const data = await neteaseRequest<QrCreateData>({
+    const data = await neteaseLoginRequest<QrCreateData>({
         path: NETEASE_PATHS.loginQrCreate,
         params: {
             key,
@@ -99,7 +104,7 @@ async function createQrSession(): Promise<QrSession> {
 }
 
 async function checkQrLogin(key: string): Promise<QrCheckData> {
-    const data = await neteaseRequest<QrCheckData>({
+    const data = await neteaseLoginRequest<QrCheckData>({
         path: NETEASE_PATHS.loginQrCheck,
         params: {
             key,
@@ -149,12 +154,31 @@ async function reportLoginDiag(data: QrCheckData): Promise<void> {
 async function pollQrLogin(key: string): Promise<number> {
     const data = await checkQrLogin(key)
     const code = data.code ?? 0
-    const cookie = data.cookie ?? data.data?.cookie
-    if (code === 803) {
-        void reportLoginDiag(data)
+    if (code !== 803) {
+        return code
     }
-    if (code === 803 && cookie) {
+
+    void reportLoginDiag(data)
+    const cookie = data.cookie ?? data.data?.cookie
+    if (cookie) {
         setCookiesFromApi(cookie)
+    }
+    // 上游把 MUSIC_U 放在哪一层不统一：常见字段没命中时再全量扫一遍
+    if (!isNeteaseLoggedIn()) {
+        const fallback = extractMusicUFromPayload(data)
+        if (fallback) {
+            setCookiesFromApi(fallback)
+        }
+    }
+    // 803 只代表手机端确认授权。没拿到 MUSIC_U 就不能当成功，否则会
+    // 「弹了登录成功、实际仍未登录」
+    if (!isNeteaseLoggedIn()) {
+        const names = cookieNamesFromPayload(data)
+        throw new Error(
+            names.length > 0
+                ? `扫码已确认，但接口只回了 ${names.join("、")}，没有 MUSIC_U。请重试，或改用「Cookie」方式登录`
+                : "扫码已确认，但接口没有返回任何 cookie。请重试，或改用「Cookie」方式登录",
+        )
     }
     return code
 }

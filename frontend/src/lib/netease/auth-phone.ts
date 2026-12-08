@@ -1,6 +1,6 @@
 
 import { isNeteaseLoggedIn, setCookiesFromApi } from "@/lib/netease/auth-cookie"
-import { NETEASE_PATHS, neteaseRequest } from "@/lib/netease/client"
+import { NETEASE_PATHS, neteaseLoginRequest } from "@/lib/netease/client"
 
 /** 与 auth.ts 一致：打结构、截断 MUSIC_U */
 function logPhoneResponse(label: string, payload: unknown): void {
@@ -32,7 +32,7 @@ type CellphoneLoginData = {
 }
 
 async function sendCaptcha(phone: string, ctcode = "86"): Promise<void> {
-    const data = await neteaseRequest<CaptchaSentData>({
+    const data = await neteaseLoginRequest<CaptchaSentData>({
         path: NETEASE_PATHS.captchaSent,
         params: {
             phone: phone.trim(),
@@ -51,7 +51,7 @@ async function loginWithCellphone(input: {
     captcha: string
     ctcode?: string
 }): Promise<void> {
-    const data = await neteaseRequest<CellphoneLoginData>({
+    const data = await neteaseLoginRequest<CellphoneLoginData>({
         path: NETEASE_PATHS.loginCellphone,
         params: {
             phone: input.phone.trim(),
@@ -80,6 +80,9 @@ async function loginWithCellphone(input: {
             storedMusicULength:
                 window.localStorage.getItem("cookie-MUSIC_U")?.length ?? 0,
         })
+        if (!isNeteaseLoggedIn()) {
+            throw new Error("登录成功但未拿到 MUSIC_U，请重试或改用「Cookie」方式登录")
+        }
         return
     }
 
