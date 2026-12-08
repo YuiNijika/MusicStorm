@@ -2,6 +2,7 @@ import {
     cookieNamesFromPayload,
     extractMusicUFromPayload,
     isNeteaseLoggedIn,
+    markLoginSuccess,
     setCookiesFromApi,
 } from "@/lib/netease/auth-cookie"
 import { NETEASE_PATHS, neteaseLoginRequest } from "@/lib/netease/client"
@@ -151,6 +152,7 @@ async function reportLoginDiag(data: QrCheckData): Promise<void> {
     }
 }
 
+/** 轮询扫码状态并在 803 时落凭证；返回 800/801/802/803，803 必然已写入 MUSIC_U。 */
 async function pollQrLogin(key: string): Promise<number> {
     const data = await checkQrLogin(key)
     const code = data.code ?? 0
@@ -180,8 +182,11 @@ async function pollQrLogin(key: string): Promise<number> {
                 : "扫码已确认，但接口没有返回任何 cookie。请重试，或改用「Cookie」方式登录",
         )
     }
+    // 登录成功后进入静默期：即便 MUSIC_U 与旧值相同也要打点，
+    // 否则登录前发出的游客请求晚到 301 会把新会话判失效并重开登录弹窗
+    markLoginSuccess()
     return code
 }
 
-export { checkQrLogin, createQrSession, fetchQrKey, pollQrLogin }
+export { pollQrLogin, checkQrLogin, createQrSession, fetchQrKey }
 export type { QrSession }

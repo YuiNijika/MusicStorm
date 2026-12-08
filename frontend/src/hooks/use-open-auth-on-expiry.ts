@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 
+import { isNeteaseLoggedIn } from "@/lib/netease/auth-cookie"
 import { NETEASE_LOGIN_REQUIRED_EVENT } from "@/lib/netease/session-guard"
 
 // 失效但未重新登录的会话会持续触发失败接口，若每次都弹会变成骚扰，
@@ -19,6 +20,10 @@ function useOpenAuthOnExpiry(onNeedLogin: () => void): void {
 
     useEffect(() => {
         const handle = () => {
+            // 本地已有 MUSIC_U 时不因一条旧请求的失效信号就重开登录弹窗
+            if (isNeteaseLoggedIn()) {
+                return
+            }
             const now = Date.now()
             // 冷却内不重复弹，避免一次失效连弹多次
             if (now - lastAutoOpenAt < REOPEN_COOLDOWN_MS) {

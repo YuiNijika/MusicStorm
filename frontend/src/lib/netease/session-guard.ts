@@ -22,8 +22,9 @@ const NEED_LOGIN_TEXT =
 const BROADCAST_COOLDOWN_MS = 30_000
 
 // 刚写入新 MUSIC_U 后的静默期：这段时间内的 301/302 多半来自登录前发出的
-// 游客请求（或在途的旧凭证请求），拿它清会话就会「登录成功却掉回未登录」
-const LOGIN_GRACE_MS = 12_000
+// 游客请求（或在途的旧凭证请求），拿它清会话就会「登录成功却掉回未登录」。
+// 登录握手走外部源、日常请求走内置直连时链路更长，静默期放宽到 60s。
+const LOGIN_GRACE_MS = 60_000
 
 let lastBroadcastAt = 0
 let checkInFlight: Promise<void> | null = null

@@ -24,6 +24,12 @@ function markMusicUWrite(value: string): void {
     }
 }
 
+// 登录成功（803 已写入 MUSIC_U）无条件打点：即便值与旧值相同也要进入
+// 静默期，否则登录前发出的游客请求晚到 301 会判失效、清凭证、重开弹窗
+function markLoginSuccess(): void {
+    lastMusicUWriteAt = Date.now()
+}
+
 // 上游把多条 Set-Cookie 拼成一个字符串，分隔方式并不统一：
 // - CloudMusicAPI 原生：`a=1;;b=2`（双分号）
 // - api-next / 官方源：`a=1; Path=/;__csrf=…;;MUSIC_U=…`（单双分号混排，
@@ -383,6 +389,7 @@ export {
     getNeteaseCookieParam,
     getNeteaseDeviceId,
     isNeteaseLoggedIn,
+    markLoginSuccess,
     parseNeteaseCookieInput,
     payloadHasCookieField,
     removeCookie,

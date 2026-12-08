@@ -379,7 +379,7 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                                         ? "生成中…"
                                         : qrState.kind === "error"
                                             ? qrState.message
-                                            : qrState.kind === "done"
+                                            : qrState.kind === "success"
                                                 ? "已登录"
                                                 : "准备二维码"}
                                 </span>
@@ -390,7 +390,7 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                                 ? qrState.hint
                                 : qrState.kind === "error"
                                     ? qrState.message
-                                    : qrState.kind === "done"
+                                    : qrState.kind === "success"
                                         ? "登录成功"
                                         : "使用网易云 App 扫一扫"}
                         </p>
@@ -398,9 +398,9 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                             type="button"
                             disabled={
                                 qrState.kind === "loading" ||
-                                qrState.kind === "done"
+                                qrState.kind === "success"
                             }
-                            onClick={() => void startQrLogin()}
+                            onClick={() => void startQrLogin(true)}
                             className="h-9 cursor-pointer rounded-full bg-[var(--surface-fill)] px-4 text-[12px] font-medium transition-[background-color,transform] hover:bg-[var(--surface-fill-hover)] active:scale-[0.97] active:duration-[var(--duration-press)] disabled:cursor-default disabled:opacity-50"
                         >
                             刷新二维码
