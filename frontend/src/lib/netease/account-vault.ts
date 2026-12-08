@@ -203,11 +203,25 @@ function reconcileNeteaseVaultOnBoot(): void {
         return
     }
 
-    if (vault.activeUserId != null) {
-        const active = vault.accounts.find((a) => a.userId === vault.activeUserId)
-        if (active) {
-            applyNeteaseCredentials(active.credentials)
-        }
+    // 「凭证被空值抹掉」的自愈：cookie-MUSIC_U 键存在但值为空，说明不是正常登出
+    // （正常登出会 removeItem 整个键），而是被游客响应的空 MUSIC_U 覆盖过。
+    // 此时从保险库恢复最近一次账号的真实凭证，避免一直卡在未登录。
+    const clobbered = window.localStorage.getItem("cookie-MUSIC_U") === ""
+    let target =
+        vault.activeUserId != null
+            ? vault.accounts.find((a) => a.userId === vault.activeUserId)
+            : undefined
+
+    if (!target && clobbered && vault.accounts.length > 0) {
+        target = vault.accounts
+            .slice()
+            .sort((a, b) => b.updatedAt - a.updatedAt)[0]
+        vault.activeUserId = target.userId
+        writeVault(vault)
+    }
+
+    if (target) {
+        applyNeteaseCredentials(target.credentials)
     }
 }
 

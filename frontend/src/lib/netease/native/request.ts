@@ -307,7 +307,61 @@ async function nativeNeteaseRequest<T>(
     return parseProxyBody<T>(path, response)
 }
 
+/** 登录类接口的原始响应日志：能看到 163 到底回了什么，以及宿主回传的 cookie */
+const LOGIN_LOG_PATHS = new Set([
+    "/login/qr/key",
+    "/login/qr/create",
+    "/login/qr/check",
+    "/captcha/sent",
+    "/login/cellphone",
+])
+
+let lastCheckCode: number | null = null
+
+function maskSecrets(text: string): string {
+    return text.replace(
+        /MUSIC_U=([^;,"\\s]{0,8})[^;,"\\s]*/g,
+        (_match, head: string) => `MUSIC_U=${head}…`,
+    )
+}
+
+function logLoginRaw(
+    path: string,
+    status: number,
+    cookies: string[],
+    body: string,
+): void {
+    if (!LOGIN_LOG_PATHS.has(path)) {
+        return
+    }
+    let code: number | null = null
+    try {
+        const parsed = JSON.parse(body) as { code?: number }
+        code = typeof parsed.code === "number" ? parsed.code : null
+    } catch {
+        // 非 JSON 也要打，方便看风控页
+    }
+    // 二维码轮询每 2 秒一次，只在 code 变化时输出
+    if (path === "/login/qr/check") {
+        if (code === lastCheckCode) {
+            return
+        }
+        lastCheckCode = code
+    }
+    console.log(
+        `[login] ${path} 原始响应`,
+        {
+            status,
+            code,
+            cookieCount: cookies.length,
+            cookies: cookies.map(maskSecrets),
+            body: maskSecrets(body.length > 2000 ? `${body.slice(0, 2000)}…` : body),
+        },
+    )
+}
+
 function parseProxyBody<T>(path: string, response: ProxyResponse): T {
+    logLoginRaw(path, response.status, response.cookies ?? [], response.body ?? "")
     if (response.status >= 500) {
         throw new Error(`内置 API HTTP ${response.status}`)
     }

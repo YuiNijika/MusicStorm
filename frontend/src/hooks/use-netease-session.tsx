@@ -86,6 +86,12 @@ function NeteaseSessionProvider({ children }: { children: ReactNode }) {
         const accounts = listNeteaseAccounts()
         const activeUserId = getActiveUserId()
 
+        console.log("[login] refresh 判定", {
+            loggedIn: isNeteaseLoggedIn(),
+            musicULength:
+                window.localStorage.getItem("cookie-MUSIC_U")?.length ?? 0,
+        })
+
         if (!isNeteaseLoggedIn()) {
             commit({
                 ready: true,

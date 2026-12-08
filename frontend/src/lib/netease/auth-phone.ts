@@ -1,6 +1,22 @@
 
-import { setCookiesFromApi } from "@/lib/netease/auth-cookie"
+import { isNeteaseLoggedIn, setCookiesFromApi } from "@/lib/netease/auth-cookie"
 import { NETEASE_PATHS, neteaseRequest } from "@/lib/netease/client"
+
+/** 与 auth.ts 一致：打结构、截断 MUSIC_U */
+function logPhoneResponse(label: string, payload: unknown): void {
+    let text: string
+    try {
+        text = JSON.stringify(payload)
+    } catch {
+        text = String(payload)
+        console.log(`[login] ${label} →`, text)
+        return
+    }
+    console.log(
+        `[login] ${label} →`,
+        text.replace(/MUSIC_U=([^;,"\s]{0,8})[^;,"\s]*/g, (_m, head: string) => `MUSIC_U=${head}…`),
+    )
+}
 
 type CaptchaSentData = {
     code?: number
@@ -24,6 +40,7 @@ async function sendCaptcha(phone: string, ctcode = "86"): Promise<void> {
             timestamp: Date.now(),
         },
     })
+    logPhoneResponse("captcha/sent", data)
     if (data.code !== undefined && data.code !== 200) {
         throw new Error(data.message ?? "验证码发送失败")
     }
@@ -44,6 +61,7 @@ async function loginWithCellphone(input: {
         },
     })
 
+    logPhoneResponse("login/cellphone", data)
     const code = data.code ?? 0
     if (code !== 200) {
         throw new Error(data.message ?? data.msg ?? "登录失败")
@@ -51,6 +69,17 @@ async function loginWithCellphone(input: {
 
     if (data.cookie) {
         setCookiesFromApi(data.cookie)
+        // 落库后立刻回读，确认 MUSIC_U 真的进了 localStorage
+        console.log("[login] cookie 落库结果", {
+            names: data.cookie
+                .split(/;;|;(?=\s*[\w-]+=)/)
+                .map((part) => part.split("=")[0]?.trim())
+                .filter(Boolean)
+                .join(","),
+            loggedIn: isNeteaseLoggedIn(),
+            storedMusicULength:
+                window.localStorage.getItem("cookie-MUSIC_U")?.length ?? 0,
+        })
         return
     }
 

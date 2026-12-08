@@ -49,6 +49,17 @@ function setCookiesFromApi(cookieString: string): void {
         if (!key) {
             continue
         }
+        // 关键凭证绝不能被空值覆盖。
+        // 宿主代理会把「游客/匿名会话」响应的 Set-Cookie 一并带回来，其中
+        // MUSIC_U=（空）、__csrf=（空）是常态；而 user.ts 在一次资料请求后会把
+        // 整串 cookie 回写本地，空值就把刚登录拿到的真 MUSIC_U 抹掉，表现为
+        // 「登录成功但仍是未登录」。因此空值不覆盖已存在的非空值。
+        if (
+            !value &&
+            window.localStorage.getItem(`cookie-${key}`)
+        ) {
+            continue
+        }
         try {
             document.cookie = `${key}=${value}`
         } catch {

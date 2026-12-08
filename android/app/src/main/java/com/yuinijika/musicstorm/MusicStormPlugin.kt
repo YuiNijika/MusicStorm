@@ -29,6 +29,7 @@ class MusicStormPlugin : KSMPlugin {
     override val events: Set<String> = setOf(EVENT)
 
     private val idSequence = AtomicLong(1)
+    private val neteaseJarSequence = AtomicLong(1)
     private var connectionId: String? = null
     private var miniPlayerVisible = false
     private var desktopLyricVisible = false
@@ -1473,6 +1474,8 @@ class MusicStormPlugin : KSMPlugin {
             headers.add(KSMHttpHeader("X-Real-IP", it))
             headers.add(KSMHttpHeader("X-Forwarded-For", it))
         }
+        // 每条请求独占一个 jar，互不串 cookie
+        val jarId = "$NETEASE_COOKIE_JAR:${neteaseJarSequence.incrementAndGet()}"
         val response = host.httpRequest(
             KSMHttpRequestSpec(
                 url = url,
@@ -1481,7 +1484,7 @@ class MusicStormPlugin : KSMPlugin {
                 body = if (method == "POST") payload.optString("body") else "",
                 // 与桌面端一致：挂 jar，宿主把 Set-Cookie 收进 jar 后由插件回读。
                 // SDK 的响应头只回 content-type，不挂 jar 就永远拿不到 MUSIC_U / __csrf。
-                jarId = NETEASE_COOKIE_JAR,
+                jarId = jarId,
                 userAgent = userAgent,
                 referer = referer,
                 cookieHeader = cookie
@@ -1498,12 +1501,12 @@ class MusicStormPlugin : KSMPlugin {
         }
         val cookies = JSONArray()
         try {
-            host.getCookies(NETEASE_COOKIE_JAR, url)?.forEach { item ->
+            host.getCookies(jarId, url)?.forEach { item ->
                 if (item.name.isNotEmpty()) {
                     cookies.put("${item.name}=${item.value}")
                 }
             }
-            host.clearCookies(NETEASE_COOKIE_JAR, url)
+            host.clearCookies(jarId, url)
         } catch (_: Exception) {
             // jar 不可用时退回响应头解析
         }
@@ -1647,7 +1650,10 @@ class MusicStormPlugin : KSMPlugin {
         const val EVENT = "app.musicstorm.event"
         private const val MAX_COVER_BYTES = 16 * 1024 * 1024
 
-        /** 网易云内置 API 的宿主 cookie jar，与桌面端 kNeteaseCookieJar 对应 */
+        /**
+         * 网易云内置 API 的宿主 cookie jar 前缀，与桌面端 kNeteaseCookieJarPrefix 对应。
+         * 每次请求拼接递增序号作为独占 jar，避免游客/匿名回包的空 MUSIC_U 串进登录请求。
+         */
         private const val NETEASE_COOKIE_JAR = "musicstorm-netease"
 
         private val AUDIO_EXTENSIONS = setOf(

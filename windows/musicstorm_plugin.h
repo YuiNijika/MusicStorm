@@ -3,6 +3,7 @@
 #include <bcrypt.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cstdint>
@@ -32,9 +33,11 @@ constexpr char kCommand[] = "app.musicstorm.command";
 constexpr char kPermission[] = "app.musicstorm";
 constexpr char kEvent[] = "app.musicstorm.event";
 constexpr std::uint64_t kMaxCoverBytes = 16 * 1024 * 1024;
-// 网易云请求共用一条宿主 cookie jar：宿主只把 Set-Cookie 存进 jar，
-// 登录后要回读 jar 才能拿到 MUSIC_U / __csrf
-constexpr char kNeteaseCookieJar[] = "netease";
+// 网易云请求的宿主 cookie jar 前缀。每次请求使用独立的 jar（后缀为递增序号），
+// 等价老版 Tauri「每个响应各自解析 Set-Cookie」：避免共享 jar 把游客/匿名会话
+// 回包的 MUSIC_U=（空）串到登录请求上，也避免并发请求互相清 jar。
+constexpr char kNeteaseCookieJarPrefix[] = "netease";
+std::atomic<std::uint64_t> nextNeteaseCookieJarSeq{1};
 
 const std::vector<std::string>& AudioExtensions() {
     static const std::vector<std::string> extensions = {
@@ -1696,7 +1699,10 @@ inline Json MusicStormPlugin::Dispatch(
             generic ? Trimmed(StringField(payload, "method")) : "POST";
         const bool is_get = method == "GET";
         request.method = is_get ? "GET" : "POST";
-        request.jar_id = std::string(kNeteaseCookieJar);
+        // 每条请求独占一个 jar，互不串 cookie
+        const std::string jar_id = std::string(kNeteaseCookieJarPrefix) + ":" +
+            std::to_string(nextNeteaseCookieJarSeq.fetch_add(1));
+        request.jar_id = jar_id;
         request.headers = std::move(headers);
         request.body = is_get ? std::string() : StringField(payload, "body");
         if (!userAgent.empty()) {
@@ -1731,13 +1737,12 @@ inline Json MusicStormPlugin::Dispatch(
         }
         Json cookies = Json::array();
         // 宿主只把 Set-Cookie 收进自己的 cookie jar（响应头里不回传），
-        // 所以给请求挂 jar_id，请求结束后回读 jar 拿到 MUSIC_U / __csrf。
-        // 读完立刻清空：jar 里残留旧账号的 MUSIC_U 会被宿主合并进后续请求的
-        // Cookie 头，切号时就会用错账号。
+        // 所以给请求挂 jar_id，请求结束后回读这条请求独占的 jar 拿 MUSIC_U / __csrf。
+        // 独占 jar 用完即清：既不串账号，也避免并发请求互清。
         if (context.host_services) {
             try {
                 const auto jar = context.host_services->GetCookies(
-                    kNeteaseCookieJar,
+                    jar_id,
                     url
                 );
                 if (jar) {
@@ -1748,7 +1753,7 @@ inline Json MusicStormPlugin::Dispatch(
                         cookies.push_back(cookie.name + "=" + cookie.value);
                     }
                 }
-                context.host_services->ClearCookies(kNeteaseCookieJar, url);
+                context.host_services->ClearCookies(jar_id, url);
             } catch (...) {
                 // jar 不可用时退回响应头解析，不影响其它接口
             }

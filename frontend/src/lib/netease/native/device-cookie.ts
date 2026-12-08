@@ -186,6 +186,9 @@ function ensureDeviceCookies(
         next.NMTID = getOrCreateNmtid()
     }
     if (options?.isLoginPath) {
+        // 只清 NMTID（与 tauri_old 一致）。
+        // __csrf 不能清：实测清空后 163 直接回 code 10004 / hitType 800003
+        // 的风控响应，比带着旧值更糟。
         delete next.NMTID
     }
 
