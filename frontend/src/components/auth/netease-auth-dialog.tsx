@@ -85,10 +85,12 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
     }, [open, reset])
 
     useEffect(() => {
-        if (open && tab === "qr" && qrState.kind === "idle") {
+        // 只在「弹窗打开 / 切到扫码页」时建码；不要依赖 qrState.kind，
+        // 否则登录成功把状态置为终态时会被 effect 再拉起来开新码
+        if (open && tab === "qr") {
             void startQrLogin()
         }
-    }, [open, tab, qrState.kind, startQrLogin])
+    }, [open, tab, startQrLogin])
 
     useEffect(() => {
         if (cooldown <= 0) {
@@ -377,7 +379,9 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                                         ? "生成中…"
                                         : qrState.kind === "error"
                                             ? qrState.message
-                                            : "准备二维码"}
+                                            : qrState.kind === "done"
+                                                ? "已登录"
+                                                : "准备二维码"}
                                 </span>
                             )}
                         </div>
@@ -386,12 +390,18 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                                 ? qrState.hint
                                 : qrState.kind === "error"
                                     ? qrState.message
-                                    : "使用网易云 App 扫一扫"}
+                                    : qrState.kind === "done"
+                                        ? "登录成功"
+                                        : "使用网易云 App 扫一扫"}
                         </p>
                         <button
                             type="button"
+                            disabled={
+                                qrState.kind === "loading" ||
+                                qrState.kind === "done"
+                            }
                             onClick={() => void startQrLogin()}
-                            className="h-9 cursor-pointer rounded-full bg-[var(--surface-fill)] px-4 text-[12px] font-medium transition-[background-color,transform] hover:bg-[var(--surface-fill-hover)] active:scale-[0.97] active:duration-[var(--duration-press)]"
+                            className="h-9 cursor-pointer rounded-full bg-[var(--surface-fill)] px-4 text-[12px] font-medium transition-[background-color,transform] hover:bg-[var(--surface-fill-hover)] active:scale-[0.97] active:duration-[var(--duration-press)] disabled:cursor-default disabled:opacity-50"
                         >
                             刷新二维码
                         </button>

@@ -9,6 +9,7 @@ type QrUiState =
     | { kind: "loading" }
     | { kind: "waiting"; qrimg: string; hint: string }
     | { kind: "error"; message: string }
+    | { kind: "done" }
 
 function useQrLogin(onSuccess: () => void | Promise<void>) {
     const [qrState, setQrState] = useState<QrUiState>({ kind: "idle" })
@@ -16,9 +17,11 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
     const timerRef = useRef<number | null>(null)
     const startRef = useRef<() => Promise<void>>(async () => {})
     const onSuccessRef = useRef(onSuccess)
-    // 登录成功（803）到弹窗关闭之间 kind 被重置为 idle，会再次触发 startQrLogin
-    // 重新轮询；用标志阻断，否则弹窗关闭后后台仍在请求 login/qr/check
+    // 登录成功后进入终态，禁止再开新码
     const succeededRef = useRef(false)
+    // 每次启动/重置递增；在途的建码与轮询结果只有在代数匹配时才允许落地，
+    // 否则会出现「803 成功后，之前那次慢请求回来又把二维码刷成新的」
+    const epochRef = useRef(0)
     onSuccessRef.current = onSuccess
 
     const stopPolling = useCallback(() => {
@@ -33,10 +36,15 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
         if (succeededRef.current) {
             return
         }
+        const epoch = ++epochRef.current
         stopPolling()
         setQrState({ kind: "loading" })
         try {
             const session = await createQrSession()
+            // 建码期间可能已经登录成功或用户又点了刷新：丢弃这次结果
+            if (epoch !== epochRef.current || succeededRef.current) {
+                return
+            }
             pollKeyRef.current = session.key
             setQrState({
                 kind: "waiting",
@@ -45,16 +53,25 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
             })
 
             const tick = async () => {
+                if (epoch !== epochRef.current || succeededRef.current) {
+                    return
+                }
                 const key = pollKeyRef.current
                 if (!key) {
                     return
                 }
                 try {
                     const code = await pollQrLogin(key)
+                    // 请求回来时这次轮询可能已作废
+                    if (epoch !== epochRef.current || succeededRef.current) {
+                        return
+                    }
                     if (code === 803) {
                         succeededRef.current = true
+                        // 作废所有在途请求与定时器，之后任何结果都不再落地
+                        epochRef.current += 1
                         stopPolling()
-                        setQrState({ kind: "idle" })
+                        setQrState({ kind: "done" })
                         await onSuccessRef.current()
                         return
                     }
@@ -73,6 +90,9 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
                         void tick()
                     }, QR_POLL_MS)
                 } catch (error) {
+                    if (epoch !== epochRef.current || succeededRef.current) {
+                        return
+                    }
                     stopPolling()
                     setQrState({
                         kind: "error",
@@ -88,7 +108,12 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
                 void tick()
             }, QR_POLL_MS)
         } catch {
-            setQrState({ kind: "error", message: "无法生成二维码，请确认 API 可用" })
+            if (epoch === epochRef.current && !succeededRef.current) {
+                setQrState({
+                    kind: "error",
+                    message: "无法生成二维码，请确认 API 可用",
+                })
+            }
         }
     }, [stopPolling])
 
@@ -97,6 +122,7 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
     useEffect(() => () => stopPolling(), [stopPolling])
 
     const reset = useCallback(() => {
+        epochRef.current += 1
         succeededRef.current = false
         stopPolling()
         setQrState({ kind: "idle" })
