@@ -21,6 +21,7 @@ import {
 } from "@/lib/netease/account-vault"
 import {
     clearNeteaseSession,
+    getCookie,
     getLastMusicUWriteAt,
     isNeteaseLoggedIn,
 } from "@/lib/netease/auth-cookie"
@@ -77,6 +78,9 @@ function NeteaseSessionProvider({ children }: { children: ReactNode }) {
 
     const refresh = useCallback(async () => {
         const seq = ++refreshSeqRef.current
+        const musicU = getCookie("MUSIC_U")
+        const isCurrent = () =>
+            seq === refreshSeqRef.current && musicU === getCookie("MUSIC_U")
         const commit = (next: SessionState) => {
             if (seq !== refreshSeqRef.current) {
                 return
@@ -92,7 +96,7 @@ function NeteaseSessionProvider({ children }: { children: ReactNode }) {
                 window.localStorage.getItem("cookie-MUSIC_U")?.length ?? 0,
         })
 
-        if (!isNeteaseLoggedIn()) {
+        if (!musicU) {
             commit({
                 ready: true,
                 loggedIn: false,
@@ -122,6 +126,9 @@ function NeteaseSessionProvider({ children }: { children: ReactNode }) {
 
         try {
             const profile = await fetchUserAccount()
+            if (!isCurrent()) {
+                return null
+            }
             if (!profile) {
                 // 请求成功但拿不到资料（网易云风控/新接口行为/外部源格式差异）：
                 // 先用 vault 缓存资料兜底显示，45s 后自动重试补拉；
@@ -159,6 +166,9 @@ function NeteaseSessionProvider({ children }: { children: ReactNode }) {
             })
             return profile
         } catch (error) {
+            if (!isCurrent()) {
+                return null
+            }
             if (isSessionExpiredError(error)) {
                 // 网易云明确返回「需要登录」：清掉失效凭证，避免僵死登录态
                 clearNeteaseSession()

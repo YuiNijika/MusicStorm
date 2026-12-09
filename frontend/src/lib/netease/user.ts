@@ -1,4 +1,4 @@
-import { setCookiesFromApi } from "@/lib/netease/auth-cookie"
+import { getCookie, setCookiesFromApi } from "@/lib/netease/auth-cookie"
 import { NETEASE_PATHS, neteaseRequest } from "@/lib/netease/client"
 import { neteaseCoverUrl } from "@/lib/netease/cover-url"
 import type { Playlist } from "@/lib/types"
@@ -68,6 +68,7 @@ type UserPlaylistsResult = {
 }
 
 async function fetchUserAccount(): Promise<NeteaseProfile | null> {
+    const musicU = getCookie("MUSIC_U")
     const data = await neteaseRequest<AccountData>({
         path: NETEASE_PATHS.userAccount,
         params: { timestamp: Date.now() },
@@ -75,13 +76,13 @@ async function fetchUserAccount(): Promise<NeteaseProfile | null> {
 
     // 扫码登录（eapi）不下发 __csrf，登录态 weapi 响应（nuser/account/get）会回传，
     // 捕获持久化，供创建歌单/改名等需要 csrf_token 的 weapi 写接口使用
-    if (data.cookie) {
-        setCookiesFromApi(data.cookie)
-    }
-
     const profile = data.profile
     if (!profile?.userId) {
         return null
+    }
+    const csrf = data.cookie?.match(/(?:^|[;,]\s*)(__csrf=[^;,\s]+)/)?.[1]
+    if (csrf && musicU && musicU === getCookie("MUSIC_U")) {
+        setCookiesFromApi(csrf)
     }
 
     return {

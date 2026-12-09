@@ -1,8 +1,7 @@
 import {
     cookieNamesFromPayload,
     extractMusicUFromPayload,
-    isNeteaseLoggedIn,
-    markLoginSuccess,
+    saveNeteaseLogin,
     setCookiesFromApi,
 } from "@/lib/netease/auth-cookie"
 import { NETEASE_PATHS, neteaseLoginRequest } from "@/lib/netease/client"
@@ -10,7 +9,8 @@ import { qrTextToDataUrl } from "@/lib/qr-data-url"
 
 type QrKeyData = {
     code?: number
-    data?: { unikey?: string }
+    cookie?: string
+    data?: { unikey?: string; cookie?: string }
 }
 
 type QrCreateData = {
@@ -18,7 +18,9 @@ type QrCreateData = {
     data?: {
         qrurl?: string
         qrimg?: string
+        cookie?: string
     }
+    cookie?: string
 }
 
 /** 800 过期 · 801 待扫 · 802 已扫待确认 · 803 成功 */
@@ -35,26 +37,15 @@ type QrSession = {
     qrurl: string
 }
 
-/**
- * 登录接口响应日志。
- * 完整结构打出来方便排查，但把 MUSIC_U 值截断——够判断「有没有」，
- * 又不会把可用凭证整串写进日志。
- */
-function maskLoginSecrets(payload: unknown): string {
-    let text: string
-    try {
-        text = JSON.stringify(payload)
-    } catch {
-        return String(payload)
-    }
-    return text.replace(
-        /MUSIC_U=([^;,"\\s]{0,8})[^;,"\\s]*/g,
-        (_match, head: string) => `MUSIC_U=${head}…`,
-    )
-}
-
 function logLoginResponse(label: string, payload: unknown): void {
-    console.log(`[login] ${label} →`, maskLoginSecrets(payload))
+    const data =
+        payload && typeof payload === "object"
+            ? (payload as Record<string, unknown>)
+            : {}
+    console.log(`[login] ${label}`, {
+        code: typeof data.code === "number" ? data.code : undefined,
+        cookieNames: cookieNamesFromPayload(payload),
+    })
 }
 
 let lastLoggedQrCode: number | null = null
@@ -65,6 +56,10 @@ async function fetchQrKey(): Promise<string> {
         params: { timestamp: Date.now() },
     })
     logLoginResponse("qr/key", data)
+    const cookie = data.cookie ?? data.data?.cookie
+    if (cookie) {
+        setCookiesFromApi(cookie)
+    }
     const key = data.data?.unikey
     if (!key) {
         throw new Error("无法获取登录二维码")
@@ -96,6 +91,10 @@ async function createQrSession(): Promise<QrSession> {
         },
     })
     logLoginResponse("qr/create", data)
+    const cookie = data.cookie ?? data.data?.cookie
+    if (cookie) {
+        setCookiesFromApi(cookie)
+    }
     const qrurl = data.data?.qrurl ?? ""
     const qrimg = resolveQrImage(data.data?.qrimg ?? "", qrurl)
     if (!qrimg) {
@@ -115,7 +114,7 @@ async function checkQrLogin(key: string): Promise<QrCheckData> {
     // 801 每 2 秒一次，只在状态变化时打，避免刷屏
     if (lastLoggedQrCode !== (data.code ?? 0)) {
         lastLoggedQrCode = data.code ?? 0
-        logLoginResponse("qr/check", data)
+        console.log("[login] qr/check", { code: data.code })
     }
     return data
 }
@@ -138,11 +137,8 @@ async function reportLoginDiag(data: QrCheckData): Promise<void> {
                 dataKeys: data.data ? Object.keys(data.data) : [],
                 hasCookieField: Boolean(data.cookie ?? data.data?.cookie),
                 cookieLength: cookie.length,
-                hasMusicU: /MUSIC_U=/.test(cookie),
-                cookieNames: cookie
-                    .split(/;;|;/)
-                    .map((part) => part.split("=")[0]?.trim())
-                    .filter(Boolean),
+                hasMusicU: Boolean(extractMusicUFromPayload(data)),
+                cookieNames: cookieNamesFromPayload(data),
                 message: data.message,
             }),
             ttlMs: 86_400_000,
@@ -152,29 +148,9 @@ async function reportLoginDiag(data: QrCheckData): Promise<void> {
     }
 }
 
-/** 轮询扫码状态并在 803 时落凭证；返回 800/801/802/803，803 必然已写入 MUSIC_U。 */
-async function pollQrLogin(key: string): Promise<number> {
-    const data = await checkQrLogin(key)
-    const code = data.code ?? 0
-    if (code !== 803) {
-        return code
-    }
-
+function completeQrLogin(data: QrCheckData): void {
     void reportLoginDiag(data)
-    const cookie = data.cookie ?? data.data?.cookie
-    if (cookie) {
-        setCookiesFromApi(cookie)
-    }
-    // 上游把 MUSIC_U 放在哪一层不统一：常见字段没命中时再全量扫一遍
-    if (!isNeteaseLoggedIn()) {
-        const fallback = extractMusicUFromPayload(data)
-        if (fallback) {
-            setCookiesFromApi(fallback)
-        }
-    }
-    // 803 只代表手机端确认授权。没拿到 MUSIC_U 就不能当成功，否则会
-    // 「弹了登录成功、实际仍未登录」
-    if (!isNeteaseLoggedIn()) {
+    if (!saveNeteaseLogin(data)) {
         const names = cookieNamesFromPayload(data)
         throw new Error(
             names.length > 0
@@ -182,11 +158,7 @@ async function pollQrLogin(key: string): Promise<number> {
                 : "扫码已确认，但接口没有返回任何 cookie。请重试，或改用「Cookie」方式登录",
         )
     }
-    // 登录成功后进入静默期：即便 MUSIC_U 与旧值相同也要打点，
-    // 否则登录前发出的游客请求晚到 301 会把新会话判失效并重开登录弹窗
-    markLoginSuccess()
-    return code
 }
 
-export { pollQrLogin, checkQrLogin, createQrSession, fetchQrKey }
+export { checkQrLogin, completeQrLogin, createQrSession, fetchQrKey }
 export type { QrSession }

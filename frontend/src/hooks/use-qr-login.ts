@@ -1,19 +1,14 @@
-import { useEffect, useSyncExternalStore } from "react"
+import { useEffect, useEffectEvent, useSyncExternalStore } from "react"
 
 import {
+    activateQrLogin,
     getQrSnapshot,
-    resetQrLogin,
-    setQrOnSuccess,
     startQrLogin,
     subscribeQrLogin,
 } from "@/lib/netease/qr-login"
 
-/**
- * 二维码登录状态的 React 绑定层。
- * 真正的状态机在 `qr-login` 模块单例里，组件卸载/重挂载不会重置二维码，
- * 也就不会在登录成功后再生成一张新码。
- */
-function useQrLogin(onSuccess: () => void | Promise<void>) {
+function useQrLogin(active: boolean, onSuccess: () => void | Promise<void>) {
+    const finishLogin = useEffectEvent(onSuccess)
     const qrState = useSyncExternalStore(
         subscribeQrLogin,
         getQrSnapshot,
@@ -21,15 +16,12 @@ function useQrLogin(onSuccess: () => void | Promise<void>) {
     )
 
     useEffect(() => {
-        setQrOnSuccess(onSuccess)
-    }, [onSuccess])
+        if (active) {
+            return activateQrLogin(() => finishLogin())
+        }
+    }, [active])
 
-    return {
-        qrState,
-        startQrLogin,
-        reset: resetQrLogin,
-        stopPolling: resetQrLogin,
-    }
+    return { qrState, startQrLogin }
 }
 
 export { useQrLogin }

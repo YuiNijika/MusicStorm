@@ -1,5 +1,5 @@
 
-import { isNeteaseLoggedIn, setCookiesFromApi } from "@/lib/netease/auth-cookie"
+import { saveNeteaseLogin } from "@/lib/netease/auth-cookie"
 import { NETEASE_PATHS, neteaseLoginRequest } from "@/lib/netease/client"
 
 /** 与 auth.ts 一致：打结构、截断 MUSIC_U */
@@ -28,7 +28,7 @@ type CellphoneLoginData = {
     message?: string
     msg?: string
     cookie?: string
-    token?: string
+    data?: unknown
 }
 
 async function sendCaptcha(phone: string, ctcode = "86"): Promise<void> {
@@ -61,34 +61,13 @@ async function loginWithCellphone(input: {
         },
     })
 
-    logPhoneResponse("login/cellphone", data)
     const code = data.code ?? 0
     if (code !== 200) {
         throw new Error(data.message ?? data.msg ?? "登录失败")
     }
 
-    if (data.cookie) {
-        setCookiesFromApi(data.cookie)
-        // 落库后立刻回读，确认 MUSIC_U 真的进了 localStorage
-        console.log("[login] cookie 落库结果", {
-            names: data.cookie
-                .split(/;;|;(?=\s*[\w-]+=)/)
-                .map((part) => part.split("=")[0]?.trim())
-                .filter(Boolean)
-                .join(","),
-            loggedIn: isNeteaseLoggedIn(),
-            storedMusicULength:
-                window.localStorage.getItem("cookie-MUSIC_U")?.length ?? 0,
-        })
-        if (!isNeteaseLoggedIn()) {
-            throw new Error("登录成功但未拿到 MUSIC_U，请重试或改用「Cookie」方式登录")
-        }
-        return
-    }
-
-    // 部分实现把 cookie 放在其它字段；无 cookie 则依赖 credentials
-    if (!data.token) {
-        // 允许仅靠 set-cookie；前端仍以 MUSIC_U 为准
+    if (!saveNeteaseLogin(data)) {
+        throw new Error("登录成功但未拿到 MUSIC_U，请重试或改用「Cookie」方式登录")
     }
 }
 

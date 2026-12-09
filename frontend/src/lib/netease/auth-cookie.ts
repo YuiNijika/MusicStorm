@@ -246,28 +246,45 @@ function getStableNnid(nuid: string): string {
     }
 }
 
-function getNeteaseCookieParam(): string {
+function getNeteaseCookieParam(options: { isLoginPath?: boolean } = {}): string {
+    const isLoginPath = options.isLoginPath ?? false
     // 设备 cookie 全量透传（deviceId/_ntes_nuid/WNMCID/MUSIC_A…）：
     // 外部源每个请求都会补齐缺省字段，缺一项就换一套指纹，
     // 扫码 key 与 check 对不上就会永远 801。登录路径不带 NMTID。
-    const jar = ensureDeviceCookies({}, { isLoginPath: true })
+    const jar = ensureDeviceCookies({}, { isLoginPath })
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+        const storageKey = window.localStorage.key(index)
+        if (!storageKey?.startsWith("cookie-")) {
+            continue
+        }
+        const name = storageKey.slice("cookie-".length)
+        const value = window.localStorage.getItem(storageKey)
+        if (name && value) {
+            jar[name] = value
+        }
+    }
     jar.deviceId = getNeteaseDeviceId()
     // _ntes_nnid 必须稳定：ensureDeviceCookies 每次会写 Date.now()，
     // 这样整串 cookie 每次都变，api_cache 的 cookie 指纹将永远不命中
-    jar._ntes_nnid = getStableNnid(jar._ntes_nuid ?? "")
-    const parts = Object.entries(jar).map(([key, value]) => `${key}=${value}`)
+    jar._ntes_nnid =
+        getCookie("_ntes_nnid") ?? getStableNnid(jar._ntes_nuid ?? "")
+    if (isLoginPath) {
+        delete jar.NMTID
+    }
     const musicU = getCookie("MUSIC_U")
     if (musicU) {
+        delete jar.MUSIC_A
+        jar.MUSIC_U = musicU
         const csrf = getCookie("__csrf")
-        parts.push(`MUSIC_U=${musicU}`)
         if (csrf) {
-            parts.push(`__csrf=${csrf}`)
+            jar.__csrf = csrf
         }
     }
+    const parts = Object.entries(jar).map(([key, value]) => `${key}=${value}`)
     return `${parts.join("; ")};`
 }
 
-const MUSIC_U_PATTERN = /MUSIC_U=([^;,\s"']+)/
+const MUSIC_U_PATTERN = /(?:^|[;,\s])MUSIC_U=([^;,\s"']+)/
 
 /**
  * 从任意登录响应里挖出 MUSIC_U。
@@ -317,6 +334,30 @@ function extractMusicUFromPayload(payload: unknown, depth = 0): string | null {
         }
     }
     return null
+}
+
+function saveNeteaseLogin(payload: {
+    cookie?: string
+    data?: unknown
+}): boolean {
+    const musicU = extractMusicUFromPayload(payload)
+    if (!musicU) {
+        return false
+    }
+
+    if (musicU !== `MUSIC_U=${getCookie("MUSIC_U")}`) {
+        removeCookie("__csrf")
+    }
+    const data = payload.data as { cookie?: unknown } | undefined
+    if (typeof data?.cookie === "string") {
+        setCookiesFromApi(data.cookie)
+    }
+    if (typeof payload.cookie === "string") {
+        setCookiesFromApi(payload.cookie)
+    }
+    setCookiesFromApi(musicU)
+    markLoginSuccess()
+    return true
 }
 
 /** 响应里是否存在 MUSIC_U（用于区分「没回 cookie」和「cookie 里没 MUSIC_U」） */
@@ -393,6 +434,7 @@ export {
     parseNeteaseCookieInput,
     payloadHasCookieField,
     removeCookie,
+    saveNeteaseLogin,
     setCookiesFromApi,
     snapshotNeteaseCredentials,
 }

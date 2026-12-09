@@ -59,7 +59,6 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
 
     const handleSuccess = async () => {
         const profile = await refresh()
-        // 没真正写入 MUSIC_U 就不算登录成功，避免「弹了成功提示但仍未登录」
         if (!isNeteaseLoggedIn()) {
             throw new Error(
                 "登录已确认，但没有拿到 MUSIC_U。请重试，或改用「Cookie」方式登录",
@@ -71,26 +70,17 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
         onOpenChange(false)
     }
 
-    const { qrState, startQrLogin, reset } = useQrLogin(handleSuccess)
+    const { qrState, startQrLogin } = useQrLogin(open && tab === "qr", handleSuccess)
 
     useEffect(() => {
         if (!open) {
-            reset()
             setError(null)
             setTab(DEFAULT_TAB)
             // 粘贴的凭证不留在内存里
             setCookieInput("")
             return
         }
-    }, [open, reset])
-
-    useEffect(() => {
-        // 只在「弹窗打开 / 切到扫码页」时建码；不要依赖 qrState.kind，
-        // 否则登录成功把状态置为终态时会被 effect 再拉起来开新码
-        if (open && tab === "qr") {
-            void startQrLogin()
-        }
-    }, [open, tab, startQrLogin])
+    }, [open])
 
     useEffect(() => {
         if (cooldown <= 0) {
@@ -369,7 +359,8 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                                 <img
                                     src={qrState.qrimg}
                                     alt="登录二维码"
-                                    loading="lazy"
+                                    width={180}
+                                    height={180}
                                     decoding="async"
                                     className="size-full object-contain p-1"
                                 />
@@ -377,27 +368,18 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                                 <span className="px-3 text-center text-[12px] text-muted-foreground">
                                     {qrState.kind === "loading"
                                         ? "生成中…"
-                                        : qrState.kind === "error"
-                                            ? qrState.message
-                                            : qrState.kind === "success"
-                                                ? "已登录"
-                                                : "准备二维码"}
+                                        : qrState.hint || qrState.message || "准备二维码"}
                                 </span>
                             )}
                         </div>
-                        <p className="text-[12px] text-muted-foreground">
-                            {qrState.kind === "waiting"
-                                ? qrState.hint
-                                : qrState.kind === "error"
-                                    ? qrState.message
-                                    : qrState.kind === "success"
-                                        ? "登录成功"
-                                        : "使用网易云 App 扫一扫"}
+                        <p className="text-[12px] text-muted-foreground" role="status">
+                            {qrState.hint || qrState.message || "使用网易云 App 扫一扫"}
                         </p>
                         <button
                             type="button"
                             disabled={
                                 qrState.kind === "loading" ||
+                                qrState.kind === "finishing" ||
                                 qrState.kind === "success"
                             }
                             onClick={() => void startQrLogin(true)}
@@ -409,7 +391,7 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
                 )}
 
                 {error ? (
-                    <p className="text-[12px] text-destructive">{error}</p>
+                    <p className="text-[12px] text-destructive" role="alert">{error}</p>
                 ) : null}
 
                 <button

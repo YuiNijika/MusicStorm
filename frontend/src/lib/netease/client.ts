@@ -10,7 +10,7 @@ import {
     getNeteaseBaseUrl,
     getNeteaseExternalBaseUrl,
 } from "@/lib/netease/api-settings"
-import { getNeteaseCookieParam } from "@/lib/netease/auth-cookie"
+import { getCookie, getNeteaseCookieParam } from "@/lib/netease/auth-cookie"
 import { getApiCacheTtlMs } from "@/lib/netease/cache-prefs"
 import {
     handleLoginFailure,
@@ -58,6 +58,15 @@ const WRITE_PATHS = new Set<string>([
     NETEASE_PATHS.comment,
 ])
 
+const SESSION_COOKIE_PATHS = new Set<string>([
+    NETEASE_PATHS.loginQrKey,
+    NETEASE_PATHS.loginQrCreate,
+    NETEASE_PATHS.loginQrCheck,
+    NETEASE_PATHS.loginCellphone,
+    NETEASE_PATHS.loginEmail,
+    NETEASE_PATHS.userAccount,
+])
+
 type RequestOptions = {
     path: string
     params?: Record<string, string | number | boolean | undefined>
@@ -80,7 +89,7 @@ function mergeParams(
 function assertNeteasePayload(
     path: string,
     data: unknown,
-    hadAuth = true,
+    musicU: string | null,
 ): void {
     if (!data || typeof data !== "object") {
         return
@@ -101,9 +110,8 @@ function assertNeteasePayload(
     }
     // 收藏/统计等隐私接口在凭证真失效时回需要登录码，这里识别并触发重新登录，
     // 因为资料接口常仍给 200，单看它会漏判。
-    // hadAuth=false 的请求（登录前发出的游客请求）晚到时不能清掉刚写入的凭证
-    if (isNeedLoginBody(body)) {
-        handleLoginFailure({ hadAuth })
+    if (musicU && musicU === getCookie("MUSIC_U") && isNeedLoginBody(body)) {
+        handleLoginFailure()
     }
     const detail =
         body.msg?.trim() ||
@@ -213,6 +221,24 @@ async function fetchExternal<T>(
             throw new Error(`网易云接口失败: ${detail}`)
         }
         raw = JSON.parse(native.body || "{}")
+        if (
+            SESSION_COOKIE_PATHS.has(path) &&
+            typeof raw === "object" &&
+            raw !== null &&
+            !Array.isArray(raw)
+        ) {
+            const authCookies = (native.cookies ?? [])
+                .map((cookie) => cookie.trim())
+                .filter((cookie) => /^(?:MUSIC_U|__csrf)=[^;\s]/.test(cookie))
+            if (authCookies.length > 0) {
+                const payload = raw as Record<string, unknown>
+                const bodyCookie =
+                    typeof payload.cookie === "string" ? payload.cookie : ""
+                payload.cookie = [bodyCookie, ...authCookies]
+                    .filter(Boolean)
+                    .join(";;")
+            }
+        }
     } else {
         const fetchInit: RequestInit = {
             method,
@@ -291,10 +317,14 @@ function isOfficialSource(base: string): boolean {
 async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
     const settings = getApiSettings()
     const method = options.method ?? "GET"
-    const cookieParam = getNeteaseCookieParam() ?? null
+    const cookieParam =
+        getNeteaseCookieParam({
+            isLoginPath:
+                options.path.includes("login") ||
+                options.path === NETEASE_PATHS.captchaSent,
+        }) ?? null
     // 本条请求是否携带 MUSIC_U：301/302 只有在带凭证的请求上才算「当前会话失效」
-    const hadAuth =
-        cookieParam != null && /(?:^|;\s*)MUSIC_U=/.test(cookieParam)
+    const musicU = getCookie("MUSIC_U")
     const params = mergeParams(options.params, options.query)
     const checkCode = options.checkCode !== false
     const modeKey =
@@ -314,7 +344,7 @@ async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
                     // 旧缓存里可能还是 http 封面，命中时同样升级
                     const cached = upgradeNeteaseUrls(JSON.parse(hit)) as T
                     if (checkCode) {
-                        assertNeteasePayload(options.path, cached, hadAuth)
+                        assertNeteasePayload(options.path, cached, musicU)
                     }
                     return cached
                 } catch {
@@ -337,7 +367,7 @@ async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
         }
 
         if (checkCode) {
-            assertNeteasePayload(options.path, data, hadAuth)
+            assertNeteasePayload(options.path, data, musicU)
         }
 
         if (cacheable) {
@@ -372,7 +402,11 @@ async function neteaseExternalRequest<T>(options: {
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
 }): Promise<T> {
-    const cookieParam = getNeteaseCookieParam() ?? null
+    const cookieParam = getNeteaseCookieParam({
+        isLoginPath:
+            options.path.includes("login") ||
+            options.path === NETEASE_PATHS.captchaSent,
+    }) ?? null
     return fetchExternal<T>(
         getNeteaseExternalBaseUrl(),
         options.path,
