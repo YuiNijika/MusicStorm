@@ -18,7 +18,7 @@
   ],
   "windows": {
     "packageName": "music-storm",
-    "version": "26.12.11",
+    "version": "26.12.9",
     "commands": "all",
     "permissions": "all",
     "decorations": false,
@@ -75,7 +75,7 @@
   },
   "android": {
     "packageName": "com.yuinijika.musicstorm",
-    "version": "26.12.11",
+    "version": "26.12.9",
     "commands": "all",
     "permissions": "all",
     "http": {
