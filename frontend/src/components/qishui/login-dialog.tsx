@@ -43,6 +43,7 @@ function QishuiLoginDialog({
         let stop = false
         let confirmed = false
         let confirmedTicks = 0
+        let scanMessage = "请使用汽水音乐 App 扫码登录"
         let timer: number | undefined
         setLoading(true)
         setMessage("正在获取登录二维码…")
@@ -61,11 +62,10 @@ function QishuiLoginDialog({
                       : await QRCode.toDataURL(qr.qrcode || qr.token, { width: 220, margin: 1 })
                 if (!active) return
                 setQrImage(imageSource)
-                setMessage(
-                    [qr.copywritingTitle, qr.copywriting || "请使用汽水音乐 App 扫码登录"]
-                        .filter(Boolean)
-                        .join("\n"),
-                )
+                scanMessage = [qr.copywritingTitle, qr.copywriting]
+                    .filter(Boolean)
+                    .join("\n") || "请使用汽水音乐 App 扫码登录"
+                setMessage(scanMessage)
                 setLoading(false)
                 const poll = async () => {
                     if (!active || stop || !token) return
@@ -87,13 +87,13 @@ function QishuiLoginDialog({
                         let nextDelay = 4000
                         if (result.error_code) {
                             if (result.error_code === 7) {
-                                // 上游 passport 限流：降频退避，不把限流提示当成二维码失效
+                                // 上游 passport 限流：降频退避，保持原始扫码提示与二维码
                                 nextDelay = 15000
                                 if (confirmed) {
                                     confirmedTicks += 1
                                     setMessage("手机已确认，正在等待登录结果…")
                                 } else {
-                                    setMessage("正在等待扫码结果，请稍候…")
+                                    setMessage(scanMessage)
                                 }
                             } else if (confirmed) {
                                 confirmedTicks += 1
@@ -124,7 +124,13 @@ function QishuiLoginDialog({
                             timer = window.setTimeout(poll, nextDelay)
                         }
                     } catch {
-                        // 单次轮询失败继续等待下一次
+                        // 网络抖动继续轮询，避免停在初始状态
+                        if (confirmed) {
+                            setMessage("手机已确认，正在等待登录结果…")
+                        }
+                        if (active && !stop) {
+                            timer = window.setTimeout(poll, 5000)
+                        }
                     }
                 }
                 timer = window.setTimeout(poll, 4000)

@@ -2,7 +2,7 @@ import { ArrowLeft, Library, Play } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/music/cover"
-import { SimpleTrackRow } from "@/components/music/simple-track-row"
+import { TrackRow } from "@/components/music/track-row"
 import { usePlayer } from "@/hooks/use-player"
 import { useQishuiSession } from "@/hooks/use-qishui-session"
 import { fetchQishuiPlaylist } from "@/lib/qishui/client"
@@ -60,24 +60,23 @@ function QishuiLibraryPage() {
                         </p>
                     </div>
                 </div>
-                <div className="material-surface divide-y divide-[var(--border)] rounded-2xl p-2">
+                <div className="apple-list-surface divide-y divide-[var(--border)] rounded-2xl p-1.5">
                     {detail.tracks.length === 0 ? (
                         <p className="py-10 text-center text-sm text-muted-foreground">
                             该歌单暂无可播放歌曲
                         </p>
                     ) : (
                         detail.tracks.map((track, index) => (
-                            <SimpleTrackRow
+                            <TrackRow
                                 key={track.id}
                                 track={track}
-                                queue={detail.tracks}
                                 index={index}
-                                active={
-                                    currentTrack?.id === track.id &&
-                                    currentTrack?.source === "qishui"
-                                }
-                                playing={isPlaying}
-                                onPlay={playOrToggle}
+                                isActive={currentTrack?.id === track.id}
+                                isPlaying={currentTrack?.id === track.id && isPlaying}
+                                showSource
+                                showActions
+                                showAlbumColumn
+                                onPlay={(item) => playOrToggle(item, detail.tracks)}
                             />
                         ))
                     )}

@@ -60,13 +60,15 @@ import { fetchMvSublist, type MvCard } from "@/lib/netease/mv"
 import { createPlaylist, fetchPlaylistHead } from "@/lib/netease/playlist"
 import { fetchUserPlaylists } from "@/lib/netease/user"
 import { notifyError, notifyFromError, notifySuccess } from "@/lib/notify"
+import { RadiosPage } from "@/pages/radios"
 import type { Playlist, Track } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
-type LibraryTab = "playlists" | "artists" | "mvs" | "cloud"
+type LibraryTab = "playlists" | "radios" | "artists" | "mvs" | "cloud"
 
 const LIBRARY_TABS: Array<{ id: LibraryTab; label: string }> = [
     { id: "playlists", label: "歌单" },
+    { id: "radios", label: "电台" },
     { id: "artists", label: "收藏歌手" },
     { id: "mvs", label: "收藏 MV" },
     { id: "cloud", label: "云盘" },
@@ -604,6 +606,8 @@ function LibraryPage() {
                         />
                     )}
                 </Section>
+            ) : tab === "radios" ? (
+                <RadiosPage embedded />
             ) : tab === "artists" ? (
                 <Section title="收藏歌手" description="关注过的歌手" variant="listen">
                     {artistStatus === "loading" ? (

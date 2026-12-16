@@ -141,11 +141,12 @@ const TrackRow = memo(function TrackRow({
 
     const isNetease = track.source === "netease"
     const isLocal = track.source === "local"
-const isBilibili = track.source === "bilibili"
+    const isBilibili = track.source === "bilibili"
+    const isQishui = track.source === "qishui"
     const albumLabel = isBilibili ? track.tname?.trim() : track.album
     const albumCol = showAlbumMeta && (showAlbumColumn ?? isNetease)
     const inlineAlbum = showAlbumMeta && !albumCol
- const actions = showActions ?? (isNetease || isLocal || isBilibili)
+    const actions = showActions ?? (isNetease || isLocal || isBilibili || isQishui)
     const hasTrailing = Boolean(trailing)
     const liked = isNetease && isTrackLiked(track.id)
     const coverUrl = resolveTrackCoverUrl(track.id, track.coverUrl, "thumbnail")
@@ -625,6 +626,14 @@ const isBilibili = track.source === "bilibili"
                     // 本地曲目无云端爱心，用「本地」标识填充该列，与云端爱心位对齐
                     <span className="flex size-8 shrink-0 items-center justify-center">
                         <SourceBadge source="local" />
+                    </span>
+                ) : (
+                    <span className="size-8 shrink-0" aria-hidden />
+                )
+            ) : actions && isQishui ? (
+                showSource ? (
+                    <span className="flex size-8 shrink-0 items-center justify-center">
+                        <SourceBadge source="qishui" />
                     </span>
                 ) : (
                     <span className="size-8 shrink-0" aria-hidden />

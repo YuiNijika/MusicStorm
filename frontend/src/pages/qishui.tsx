@@ -2,7 +2,7 @@ import { ArrowLeft, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Cover } from "@/components/music/cover"
-import { SimpleTrackRow } from "@/components/music/simple-track-row"
+import { TrackRow } from "@/components/music/track-row"
 import { BrandSearchHeader } from "@/components/search/brand-search-header"
 import { usePlayer } from "@/hooks/use-player"
 import { useQishuiSession } from "@/hooks/use-qishui-session"
@@ -142,17 +142,16 @@ function QishuiPage({ onNavigate }: QishuiPageProps) {
                             </p>
                         ) : (
                             trackList.map((track, index) => (
-                                <SimpleTrackRow
+                                <TrackRow
                                     key={track.id}
                                     track={track}
-                                    queue={trackList}
                                     index={index}
-                                    active={
-                                        currentTrack?.id === track.id &&
-                                        currentTrack?.source === "qishui"
-                                    }
-                                    playing={isPlaying}
-                                    onPlay={playOrToggle}
+                                    isActive={currentTrack?.id === track.id}
+                                    isPlaying={currentTrack?.id === track.id && isPlaying}
+                                    showSource
+                                    showActions
+                                    showAlbumColumn
+                                    onPlay={(item) => playOrToggle(item, trackList)}
                                 />
                             ))
                         )}

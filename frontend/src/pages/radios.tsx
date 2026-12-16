@@ -165,7 +165,7 @@ function RadioCollection({
     )
 }
 
-function RadiosPage() {
+function RadiosPage({ embedded = false }: { embedded?: boolean } = {}) {
     const { openRadio } = useMusicNavigation()
     const { playTrack } = usePlayer()
     const { ready, loggedIn } = useNeteaseSession()
@@ -285,13 +285,19 @@ function RadiosPage() {
     )
 
     return (
-        <div className="space-y-6 pb-4">
+        <div className={embedded ? "space-y-5" : "space-y-6 pb-4"}>
             <div ref={gridRef}>
-                <PageTitle
-                    title="电台"
-                    subtitle="订阅同步 · 发现播客"
-                    trailing={controls}
-                />
+                {embedded ? (
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                        {controls}
+                    </div>
+                ) : (
+                    <PageTitle
+                        title="电台"
+                        subtitle="订阅同步 · 发现播客"
+                        trailing={controls}
+                    />
+                )}
             </div>
 
             {error && !discover.length ? (

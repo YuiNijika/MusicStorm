@@ -3,24 +3,22 @@ import {
     History as HistoryIcon,
     Loader2,
     RefreshCw,
+    Search as SearchIcon,
     X,
 } from "lucide-react"
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
 
-import { Cover } from "@/components/music/cover"
-import { SimpleTrackRow } from "@/components/music/simple-track-row"
-import { BrandSearchHeader } from "@/components/search/brand-search-header"
 import { useFrontendMode } from "@/components/app/frontend-mode-provider"
+import { ModeIcon } from "@/components/mode-icon"
+import { Cover } from "@/components/music/cover"
+import { TrackRow } from "@/components/music/track-row"
 import { useMusicNavigation } from "@/hooks/use-music-navigation"
 import { usePlayer } from "@/hooks/use-player"
-import { consumeGlobalSearchRequest } from "@/lib/global-search"
 import { searchBilibiliMusic } from "@/lib/bilibili/search"
-import { searchOnline } from "@/lib/music/online-search"
 import type { FrontendMode } from "@/lib/frontend-mode"
-import {
-    fetchQishuiPlaylist,
-    searchQishui,
-} from "@/lib/qishui/client"
+import { consumeGlobalSearchRequest } from "@/lib/global-search"
+import { searchOnline } from "@/lib/music/online-search"
+import { fetchQishuiPlaylist, searchQishui } from "@/lib/qishui/client"
 import {
     addSearchHistory,
     clearSearchHistory,
@@ -53,6 +51,8 @@ const EMPTY_RESULTS: SearchResults = {
     playlists: [],
     radios: [],
 }
+
+const PLATFORM_ORDER: FrontendMode[] = ["netease", "qishui", "bilibili"]
 
 const MODE_LABEL: Record<FrontendMode, string> = {
     netease: "网易云",
@@ -92,6 +92,7 @@ function GlobalSearchPage() {
         useMusicNavigation()
 
     const [initialQuery] = useState(() => consumeGlobalSearchRequest())
+    const [platform, setPlatform] = useState<FrontendMode>(mode)
     const [query, setQuery] = useState(initialQuery)
     const [submitted, setSubmitted] = useState(initialQuery)
     const [tab, setTab] = useState<SearchTab>("tracks")
@@ -106,9 +107,13 @@ function GlobalSearchPage() {
     } | null>(null)
 
     useEffect(() => {
+        setPlatform(mode)
+    }, [mode])
+
+    useEffect(() => {
         setTab("tracks")
         setDetail(null)
-    }, [mode])
+    }, [platform])
 
     useEffect(() => {
         if (!submitted.trim()) {
@@ -123,7 +128,7 @@ function GlobalSearchPage() {
         setDetail(null)
 
         const load = async () => {
-            if (mode === "netease") {
+            if (platform === "netease") {
                 const bundle = await searchOnline(submitted)
                 if (!active) return
                 setResults({
@@ -146,7 +151,9 @@ function GlobalSearchPage() {
                         id: item.id,
                         title: item.title,
                         coverUrl: item.coverUrl,
-                        subtitle: item.creatorName || (item.trackCount ? `${item.trackCount} 首` : "歌单"),
+                        subtitle:
+                            item.creatorName ||
+                            (item.trackCount ? `${item.trackCount} 首` : "歌单"),
                     })),
                     radios: bundle.radios.map((item) => ({
                         id: item.id,
@@ -157,7 +164,7 @@ function GlobalSearchPage() {
                 })
                 return
             }
-            if (mode === "qishui") {
+            if (platform === "qishui") {
                 const data = await searchQishui(submitted)
                 if (!active) return
                 setResults({
@@ -191,7 +198,7 @@ function GlobalSearchPage() {
         return () => {
             active = false
         }
-    }, [submitted, mode, revision])
+    }, [submitted, platform, revision])
 
     const runSearch = useCallback((keyword: string) => {
         const next = keyword.trim()
@@ -201,18 +208,25 @@ function GlobalSearchPage() {
         setQuery(next)
         setSubmitted(next)
         setDetail(null)
+        setTab("tracks")
     }, [])
+
+    function handleSubmit(event: FormEvent) {
+        event.preventDefault()
+        const next = query.trim()
+        if (!next || loading) return
+        runSearch(next)
+    }
 
     async function openQishuiPlaylist(id: string) {
         try {
-            const next = await fetchQishuiPlaylist(id)
-            setDetail(next)
+            setDetail(await fetchQishuiPlaylist(id))
         } catch (reason) {
             setError(describeError(reason))
         }
     }
 
-    const tabs = MODE_TABS[mode]
+    const tabs = MODE_TABS[platform]
     const activeTab = tabs.some((item) => item.id === tab) ? tab : tabs[0]!.id
     const cards = useMemo<SearchCard[]>(() => {
         if (activeTab === "artists") return results.artists
@@ -223,14 +237,11 @@ function GlobalSearchPage() {
     }, [activeTab, results])
 
     function handleCardClick(card: SearchCard) {
-        if (activeTab === "artists") {
-            openArtist(card.id)
-        } else if (activeTab === "albums") {
-            openAlbum(card.id)
-        } else if (activeTab === "radios") {
-            openRadio(card.id)
-        } else if (activeTab === "playlists") {
-            if (mode === "qishui") void openQishuiPlaylist(card.id)
+        if (activeTab === "artists") openArtist(card.id)
+        else if (activeTab === "albums") openAlbum(card.id)
+        else if (activeTab === "radios") openRadio(card.id)
+        else if (activeTab === "playlists") {
+            if (platform === "qishui") void openQishuiPlaylist(card.id)
             else openPlaylist(card.id)
         }
     }
@@ -239,63 +250,130 @@ function GlobalSearchPage() {
         activeTab === "tracks" ? results.tracks.length > 0 : cards.length > 0
 
     return (
-        <div className="space-y-8 pb-4">
-            <BrandSearchHeader
-                mode={mode}
-                eyebrow={`${MODE_LABEL[mode]} · SEARCH`}
-                title={`搜索${MODE_LABEL[mode]}`}
-                placeholder={MODE_PLACEHOLDER[mode]}
-                search={{
-                    value: query,
-                    onChange: setQuery,
-                    onSubmit: runSearch,
-                    loading,
-                    placeholder: MODE_PLACEHOLDER[mode],
-                    autoFocus: !submitted,
-                }}
-            />
+        <div className="space-y-6 pb-4">
+            <section className="relative overflow-hidden rounded-[28px] border border-[var(--border)] bg-[var(--surface-fill)] px-5 py-8 sm:px-10 sm:py-10">
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 bg-[radial-gradient(120%_120%_at_50%_0%,color-mix(in_srgb,var(--primary)_10%,transparent),transparent_58%)]"
+                />
+                <div className="relative mx-auto flex max-w-3xl flex-col items-center gap-4 text-center">
+                    <div className="flex items-center gap-2.5">
+                        <ModeIcon mode={platform} className="size-9 rounded-xl shadow-sm" />
+                        <div className="text-left">
+                            <p className="text-[10px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">
+                                MUSIC SEARCH
+                            </p>
+                            <p className="text-sm font-semibold">搜索音乐</p>
+                        </div>
+                    </div>
+                    <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+                        在整个{PLATFORM_ORDER.includes(platform) ? MODE_LABEL[platform] : ""}
+                        搜索你想听的声音
+                    </h1>
+                    <p className="text-xs text-muted-foreground sm:text-sm">
+                        选择搜索平台，统一查看歌曲、歌单与平台特色内容
+                    </p>
 
-            {!submitted ? (
-                <section className="space-y-3">
-                    <div className="flex items-center justify-between">
-                        <h2 className="flex items-center gap-2 text-sm font-semibold">
-                            <HistoryIcon className="size-4 text-muted-foreground" aria-hidden="true" />
-                            最近搜索
-                        </h2>
-                        {history.length > 0 ? (
+                    <form
+                        onSubmit={handleSubmit}
+                        role="search"
+                        className="mt-1 flex w-full flex-col gap-2 sm:flex-row"
+                    >
+                        <div className="relative min-w-0 flex-1">
+                            <SearchIcon
+                                className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground"
+                                aria-hidden="true"
+                            />
+                            <input
+                                type="search"
+                                value={query}
+                                autoFocus={!submitted}
+                                onChange={(event) => setQuery(event.target.value)}
+                                placeholder={MODE_PLACEHOLDER[platform]}
+                                aria-label={MODE_PLACEHOLDER[platform]}
+                                autoComplete="off"
+                                spellCheck={false}
+                                className="h-14 w-full rounded-2xl border border-[var(--border)] bg-background/80 pr-4 pl-12 text-[15px] shadow-sm outline-none transition-[border-color,box-shadow] placeholder:text-muted-foreground focus:border-primary/60 focus:shadow-md"
+                            />
+                        </div>
+                        <button
+                            type="submit"
+                            disabled={loading || !query.trim()}
+                            className="inline-flex h-14 shrink-0 items-center justify-center gap-2 rounded-2xl bg-primary px-7 text-sm font-semibold text-primary-foreground shadow-sm transition-[transform,opacity] hover:opacity-92 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            {loading ? (
+                                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+                            ) : (
+                                <SearchIcon className="size-4" aria-hidden="true" />
+                            )}
+                            搜索
+                        </button>
+                    </form>
+
+                    <div
+                        role="group"
+                        aria-label="选择搜索平台"
+                        className="mt-1 flex flex-wrap items-center justify-center gap-2"
+                    >
+                        <span className="mr-1 text-[11px] font-medium text-muted-foreground">
+                            搜索平台
+                        </span>
+                        {PLATFORM_ORDER.map((item) => {
+                            const active = platform === item
+                            return (
+                                <button
+                                    key={item}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() => setPlatform(item)}
+                                    className={cn(
+                                        "inline-flex h-9 items-center gap-2 rounded-full border px-3.5 text-xs font-medium transition-colors",
+                                        active
+                                            ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                                            : "border-[var(--border)] bg-background/70 text-muted-foreground hover:bg-[var(--surface-fill-hover)] hover:text-foreground",
+                                    )}
+                                >
+                                    <ModeIcon mode={item} className="size-4 rounded-md" />
+                                    {MODE_LABEL[item]}
+                                </button>
+                            )
+                        })}
+                    </div>
+
+                    {history.length > 0 ? (
+                        <div className="mt-1 flex w-full flex-wrap items-center justify-center gap-2 border-t border-[var(--border)] pt-4">
+                            <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                                <HistoryIcon className="size-3.5" aria-hidden="true" />
+                                最近搜索
+                            </span>
+                            {history.map((item) => (
+                                <button
+                                    key={item}
+                                    type="button"
+                                    onClick={() => runSearch(item)}
+                                    className="rounded-full border border-[var(--border)] bg-background/70 px-3 py-1.5 text-xs text-foreground transition-colors hover:bg-[var(--surface-fill-hover)]"
+                                >
+                                    {item}
+                                </button>
+                            ))}
                             <button
                                 type="button"
                                 onClick={() => {
                                     clearSearchHistory()
                                     setHistory([])
                                 }}
-                                className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                                aria-label="清空搜索记录"
                             >
-                                <X className="size-3.5" aria-hidden="true" />
+                                <X className="size-3" aria-hidden="true" />
                                 清空
                             </button>
-                        ) : null}
-                    </div>
-                    {history.length === 0 ? (
-                        <p className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-10 text-center text-sm text-muted-foreground">
-                            输入关键词，搜索{MODE_LABEL[mode]}的歌曲、歌手与歌单
-                        </p>
-                    ) : (
-                        <div className="flex flex-wrap gap-2">
-                            {history.map((item) => (
-                                <button
-                                    key={item}
-                                    type="button"
-                                    onClick={() => runSearch(item)}
-                                    className="rounded-full border border-[var(--border)] bg-[var(--surface-fill)] px-3 py-1.5 text-xs text-foreground transition-colors hover:bg-[var(--surface-fill-hover)]"
-                                >
-                                    {item}
-                                </button>
-                            ))}
                         </div>
-                    )}
-                </section>
-            ) : detail ? (
+                    ) : null}
+                </div>
+            </section>
+
+            {detail ? (
                 <section className="space-y-4">
                     <div className="flex items-center gap-3">
                         <button
@@ -324,34 +402,33 @@ function GlobalSearchPage() {
                             </p>
                         </div>
                     </div>
-                    <div className="material-surface divide-y divide-[var(--border)] rounded-2xl p-2">
+                    <div className="apple-list-surface divide-y divide-[var(--border)] rounded-2xl p-1.5">
                         {detail.tracks.length === 0 ? (
                             <p className="py-10 text-center text-sm text-muted-foreground">
                                 该歌单暂无可播放歌曲
                             </p>
                         ) : (
                             detail.tracks.map((track, index) => (
-                                <SimpleTrackRow
+                                <TrackRow
                                     key={track.id}
                                     track={track}
-                                    queue={detail.tracks}
                                     index={index}
-                                    active={
-                                        currentTrack?.id === track.id &&
-                                        currentTrack?.source === "qishui"
-                                    }
-                                    playing={isPlaying}
-                                    onPlay={playOrToggle}
+                                    isActive={currentTrack?.id === track.id}
+                                    isPlaying={currentTrack?.id === track.id && isPlaying}
+                                    showSource
+                                    showActions
+                                    showAlbumColumn
+                                    onPlay={(item) => playOrToggle(item, detail.tracks)}
                                 />
                             ))
                         )}
                     </div>
                 </section>
-            ) : (
+            ) : submitted ? (
                 <>
                     <div
                         role="tablist"
-                        aria-label={`${MODE_LABEL[mode]}搜索结果分类`}
+                        aria-label={`${MODE_LABEL[platform]}搜索结果分类`}
                         className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] pb-2"
                     >
                         {tabs.map((item) => {
@@ -374,6 +451,9 @@ function GlobalSearchPage() {
                                 </button>
                             )
                         })}
+                        <span className="ml-auto text-[11px] text-muted-foreground">
+                            {MODE_LABEL[platform]} · 「{submitted}」
+                        </span>
                     </div>
 
                     {error ? (
@@ -396,30 +476,32 @@ function GlobalSearchPage() {
                         </div>
                     ) : !hasTabContent ? (
                         <p className="rounded-2xl border border-dashed border-[var(--border)] px-4 py-12 text-center text-sm text-muted-foreground">
-                            没有找到「{submitted}」相关的{MODE_LABEL[mode]}内容
+                            没有找到「{submitted}」相关的{MODE_LABEL[platform]}内容
                         </p>
                     ) : activeTab === "tracks" ? (
-                        <div className="material-surface divide-y divide-[var(--border)] rounded-2xl p-2">
+                        <div className="apple-list-surface divide-y divide-[var(--border)] rounded-2xl p-1.5">
                             {results.tracks.map((track, index) => (
-                                <SimpleTrackRow
+                                <TrackRow
                                     key={track.id}
                                     track={track}
-                                    queue={results.tracks}
                                     index={index}
-                                    active={currentTrack?.id === track.id}
-                                    playing={isPlaying}
-                                    onPlay={playOrToggle}
+                                    isActive={currentTrack?.id === track.id}
+                                    isPlaying={currentTrack?.id === track.id && isPlaying}
+                                    showSource
+                                    showActions
+                                    showAlbumColumn
+                                    onPlay={(item) => playOrToggle(item, results.tracks)}
                                 />
                             ))}
                         </div>
                     ) : (
-                        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
                             {cards.map((card) => (
                                 <button
                                     key={card.id}
                                     type="button"
                                     onClick={() => handleCardClick(card)}
-                                    className="group text-left"
+                                    className="group min-w-0 text-left"
                                 >
                                     <Cover
                                         src={card.coverUrl}
@@ -438,7 +520,7 @@ function GlobalSearchPage() {
                         </div>
                     )}
                 </>
-            )}
+            ) : null}
         </div>
     )
 }

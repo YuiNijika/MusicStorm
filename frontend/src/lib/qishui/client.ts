@@ -510,13 +510,24 @@ function normalizeQrcodePayload(data: Record<string, unknown>): QishuiQrSession 
     }
 }
 
-async function qishuiAuthQrcode(): Promise<QishuiQrSession> {
-    if (useBuiltinQishui()) {
-        return normalizeQrcodePayload((await builtinAll.authQrcode()) as Record<string, unknown>)
-    }
-    return normalizeQrcodePayload(
-        await qishuiRequest<Record<string, unknown>>("auth/qrcode", {}),
-    )
+let inflightQrRequest: Promise<QishuiQrSession> | null = null
+
+function qishuiAuthQrcode(): Promise<QishuiQrSession> {
+    // React StrictMode 下弹窗 effect 会连续执行两次，复用同一个在途请求避免重复拉码触发风控
+    if (inflightQrRequest) return inflightQrRequest
+    const request = (async () => {
+        if (useBuiltinQishui()) {
+            return normalizeQrcodePayload((await builtinAll.authQrcode()) as Record<string, unknown>)
+        }
+        return normalizeQrcodePayload(
+            await qishuiRequest<Record<string, unknown>>("auth/qrcode", {}),
+        )
+    })()
+    inflightQrRequest = request
+    void request.finally(() => {
+        if (inflightQrRequest === request) inflightQrRequest = null
+    }).catch(() => {})
+    return request
 }
 
 async function qishuiAuthQrcodeStatus(token: string): Promise<{
