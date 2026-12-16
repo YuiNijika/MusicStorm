@@ -16,6 +16,27 @@
       ]
     }
   ],
+  "bundle": {
+    "windowsInstaller": {
+      "type": "nsis",
+      "installDir": "$PROGRAMFILES64\\MusicStorm",
+      "allowChangeInstallDir": true,
+      "desktopShortcut": true,
+      "startMenuShortcut": true,
+      "runAfterInstall": true,
+      "style": {
+        "theme": "modern",
+        "title": "安装 Music Storm",
+        "brandText": "Music Storm",
+        "welcomeText": "欢迎使用 Music Storm 安装向导。选择安装位置后即可开始安装。",
+        "backgroundColor": "#09090B",
+        "foregroundColor": "#FAFAFA",
+        "icon": "icons/icon.ico",
+        "headerImage": "assets/installer/header.bmp",
+        "sidebarImage": "assets/installer/sidebar.bmp"
+      }
+    }
+  },
   "windows": {
     "packageName": "music-storm",
     "version": "26.12.17",
