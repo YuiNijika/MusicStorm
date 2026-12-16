@@ -805,7 +805,7 @@ async function authQrcodeStatus(token: string): Promise<JsonRecord> {
         ...response.cookies,
     )
     if (mergedCookie) authQrcodeCookies.set(token, mergedCookie)
-    const sessionid = extractSessionId(response.cookies, data, response.data)
+    const sessionid = extractSessionId([mergedCookie], data, response.data)
     const sessionCookie = sessionid
         ? mergeCookieStrings(mergedCookie, `sessionid=${sessionid}`)
         : mergedCookie

@@ -171,7 +171,7 @@ function RadiosPage({ embedded = false }: { embedded?: boolean } = {}) {
     const { ready, loggedIn } = useNeteaseSession()
     const { subscribedRadioIds, refresh } = useLiked()
     const { radioSort, radioView } = useLibraryLayout()
-    const { cols, gridRef } = usePlaylistGrid()
+    const { cols, gridRef } = usePlaylistGrid({ minimumColumns: embedded ? 2 : 3 })
 
     const playRadio = useCallback(async (radio: Radio) => {
         try {
@@ -288,7 +288,7 @@ function RadiosPage({ embedded = false }: { embedded?: boolean } = {}) {
         <div className={embedded ? "space-y-5" : "space-y-6 pb-4"}>
             <div ref={gridRef}>
                 {embedded ? (
-                    <div className="flex flex-wrap items-center justify-end gap-2">
+                    <div className="flex flex-wrap items-center justify-start gap-2 sm:justify-end">
                         {controls}
                     </div>
                 ) : (

@@ -96,7 +96,7 @@ function LibraryPage() {
         count: skeletonCount,
         gridStyle,
         gridRef,
-    } = usePlaylistGrid()
+    } = usePlaylistGrid({ minimumColumns: 2 })
     const { playOrToggle, currentTrack, isPlaying } = usePlayer()
 
     const [tab, setTab] = useState<LibraryTab>("playlists")
@@ -418,13 +418,17 @@ function LibraryPage() {
     }
 
     return (
-        <div ref={gridRef} className="space-y-6">
+        <div ref={gridRef} className="min-w-0 space-y-6">
             <PageTitle
                 title="资料库"
                 subtitle={loggedIn ? "网易云歌单与收藏" : "来自网易云"}
             />
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div
+                role="tablist"
+                aria-label="资料库分类"
+                className="flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl bg-[var(--surface-fill)]/60 p-1"
+            >
                 {LIBRARY_TABS.map((item) => {
                     const active = tab === item.id
                     return (
@@ -433,9 +437,9 @@ function LibraryPage() {
                             type="button"
                             onClick={() => setTab(item.id)}
                             className={cn(
-                                "inline-flex h-8 cursor-pointer items-center rounded-full px-3.5 text-[13px] font-medium transition-colors",
+                                "inline-flex h-8 shrink-0 cursor-pointer items-center rounded-xl px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors",
                                 active
-                                    ? "bg-foreground text-background"
+                                    ? "bg-foreground text-background shadow-sm"
                                     : "bg-[var(--surface-fill)] text-muted-foreground hover:bg-[var(--surface-fill-hover)] hover:text-foreground",
                             )}
                         >

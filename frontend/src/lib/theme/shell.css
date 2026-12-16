@@ -884,3 +884,31 @@ html[data-content-width="custom"] .app-stage-inner {
         padding: 20px;
     }
 }
+
+/* ---------- 资料库/通用 section 头部不同分辨率适配 ---------- */
+
+.section-heading {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: 8px;
+}
+
+.section-heading > :first-child {
+    min-width: 0;
+    flex: 1 1 180px;
+}
+
+.section-heading > :last-child:not(:first-child) {
+    min-width: 0;
+    max-width: 100%;
+}
+
+@media (max-width: 760px) {
+    .section-heading {
+        align-items: flex-start;
+    }
+
+    .section-heading > :last-child:not(:first-child) {
+        width: 100%;
+    }
+}
