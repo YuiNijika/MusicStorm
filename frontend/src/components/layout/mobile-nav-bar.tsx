@@ -48,6 +48,7 @@ import { useOpenAuthOnExpiry } from "@/hooks/use-open-auth-on-expiry"
 import { openNeteaseRegister } from "@/lib/netease/open-register"
 import { ModeSwitch } from "@/components/layout/mode-switch"
 import { AccountMenu as BilibiliAccountMenu } from "@/components/bilibili/account-menu"
+import { QishuiAccountMenu } from "@/components/qishui/account-menu"
 import {
     ACCENT_OPTIONS,
     accentSwatch,
@@ -443,6 +444,11 @@ function MobileNavBar({ activeRoute, onNavigate, showActive = true }: MobileNavB
                             side="bottom"
                             align="end"
                             avatarPixels={24}
+                            className="ml-1 size-10"
+                        />
+                    ) : mode === "qishui" ? (
+                        <QishuiAccountMenu
+                            variant="compact"
                             className="ml-1 size-10"
                         />
                     ) : null}

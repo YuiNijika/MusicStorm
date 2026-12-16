@@ -151,7 +151,14 @@ endif()
 
 find_package(Kasumi CONFIG REQUIRED)
 
-add_executable(kasumi_app WIN32 main.cpp)
+add_executable(
+    kasumi_app
+    WIN32
+    main.cpp
+    app_options.cpp
+    app_window.cpp
+    web_content.cpp
+)
 if(MSVC)
     target_compile_options(kasumi_app PRIVATE /utf-8)
 endif()

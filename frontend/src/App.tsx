@@ -45,6 +45,7 @@ import {
 } from "@/hooks/use-music-navigation"
 import { NeteaseSessionProvider } from "@/hooks/use-netease-session"
 import { LikedProvider } from "@/hooks/use-liked"
+import { QishuiSessionProvider } from "@/hooks/use-qishui-session"
 import { PlayerProvider } from "@/hooks/use-player"
 import type { AppRoute } from "@/lib/routes"
 import { HomePage } from "@/pages/home"
@@ -344,7 +345,8 @@ function App() {
     return (
         <ThemeProvider>
             <FrontendModeProvider>
-                <Toaster toastManager={toast}>
+                <QishuiSessionProvider>
+                    <Toaster toastManager={toast}>
                     <AppUpdateProvider>
                         <IntegratedApiBootEffect />
                         <NeteaseSessionProvider>
@@ -372,7 +374,8 @@ function App() {
                         </NeteaseSessionProvider>
                     </AppUpdateProvider>
                     <StarToast />
-                </Toaster>
+                    </Toaster>
+                </QishuiSessionProvider>
             </FrontendModeProvider>
         </ThemeProvider>
     )

@@ -23,6 +23,7 @@ import {
 import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 
 import { AccountMenu as BilibiliAccountMenu } from "@/components/bilibili/account-menu"
+import { QishuiAccountMenu } from "@/components/qishui/account-menu"
 import { useTheme } from "@/components/app/theme-provider"
 import { useFrontendMode } from "@/components/app/frontend-mode-provider"
 import { bilibiliImageReferrerPolicy } from "@/lib/bilibili/image"
@@ -247,6 +248,11 @@ function CompactSidebar({
                         avatarPixels={28}
                         className="mt-1.5 size-8"
                     />
+                ) : mode === "qishui" ? (
+                    <QishuiAccountMenu
+                        variant="compact"
+                        className="mt-1.5 size-8"
+                    />
                 ) : null}
             </div>
 
@@ -405,6 +411,8 @@ function ClassicSidebar({
                     </DropdownMenu>
                 ) : mode === "bilibili" ? (
                     <BilibiliAccountMenu variant="profile" />
+                ) : mode === "qishui" ? (
+                    <QishuiAccountMenu variant="profile" />
                 ) : null}
             </div>
 
