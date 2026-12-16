@@ -18,22 +18,22 @@
   ],
   "bundle": {
     "windowsInstaller": {
-      "type": "nsis",
-      "installDir": "$PROGRAMFILES64\\MusicStorm",
+      "type": "inno",
+      "installDir": "{autopf}\\MusicStorm",
       "allowChangeInstallDir": true,
+      "perMachine": true,
       "desktopShortcut": true,
       "startMenuShortcut": true,
       "runAfterInstall": true,
       "style": {
         "theme": "modern",
+        "appearance": "dark",
         "title": "安装 Music Storm",
         "brandText": "Music Storm",
-        "welcomeText": "欢迎使用 Music Storm 安装向导。选择安装位置后即可开始安装。",
-        "backgroundColor": "#09090B",
-        "foregroundColor": "#FAFAFA",
+        "welcomeText": "网易云音乐与本地曲库的桌面播放器，选择安装位置后即可开始安装。",
         "icon": "icons/icon.ico",
-        "headerImage": "assets/installer/header.bmp",
-        "sidebarImage": "assets/installer/sidebar.bmp"
+        "sidebarImage": "assets/installer/wizard.bmp",
+        "headerImage": "assets/installer/small.png"
       }
     }
   },
