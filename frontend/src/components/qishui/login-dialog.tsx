@@ -84,10 +84,13 @@ function QishuiLoginDialog({
                             return
                         }
                         const status = result.status.toLowerCase()
-                        let nextDelay = 4000
+                        let nextDelay = 3000
+                        // confirmed 为单向门：一旦手机确认，后续上游改口 expired/error 都不回退
+                        if (status === "confirmed") {
+                            confirmed = true
+                        }
                         if (result.error_code) {
                             if (result.error_code === 7) {
-                                // 上游 passport 限流：降频退避，保持原始扫码提示与二维码
                                 nextDelay = 15000
                                 if (confirmed) {
                                     confirmedTicks += 1
@@ -97,7 +100,7 @@ function QishuiLoginDialog({
                                 }
                             } else if (confirmed) {
                                 confirmedTicks += 1
-                                if (confirmedTicks >= 10) {
+                                if (confirmedTicks >= 20) {
                                     stop = true
                                     setMessage("已确认登录，但登录态获取超时，请刷新二维码重试")
                                     return
@@ -111,14 +114,16 @@ function QishuiLoginDialog({
                                 stop = true
                                 return
                             }
-                        } else if (status === "1" || status.includes("scan")) {
-                            setMessage("已扫码，请在汽水音乐 App 中确认登录")
-                        } else if (
-                            status === "2" ||
-                            status.includes("confirm")
-                        ) {
-                            confirmed = true
+                        } else if (confirmed) {
                             setMessage("手机已确认，正在完成登录…")
+                        } else if (status === "scanned") {
+                            setMessage("已扫码，请在汽水音乐 App 中确认登录")
+                        } else if (status === "expired") {
+                            setMessage("二维码已失效，请刷新重试")
+                            stop = true
+                            return
+                        } else if (status === "waiting" || status === "unknown") {
+                            setMessage(scanMessage)
                         }
                         if (active && !stop) {
                             timer = window.setTimeout(poll, nextDelay)

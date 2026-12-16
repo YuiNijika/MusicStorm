@@ -128,6 +128,7 @@ public:
   bool SetBounds(const RECT &bounds);
   bool FillParent();
   bool SetVisible(bool visible);
+  void RefreshSurface();
   void PrepareParentResize(int width, int height);
   void Focus();
   bool Navigate(const std::wstring &url);

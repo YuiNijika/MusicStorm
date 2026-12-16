@@ -490,14 +490,17 @@ function normalizeQrcodePayload(data: Record<string, unknown>): QishuiQrSession 
     } else {
         text = cleanCopywritingTag(text)
     }
-    // 上游 qrcode_index_url 指向已下线的 sdk-next 页面，统一改用汽水有效扫码落地页
-    const scanUrl = token
-        ? `https://bff-pc.qishui.com/light/invoke/scan_login?${new URLSearchParams({
-              token,
-              os: "Windows",
-              computer_name: "MusicStorm",
-          }).toString()}`
-        : String(data.qrcode_index_url ?? "")
+    // 优先使用后端已拼好的有效扫码深链，兼容旧代理返回已下线的 sdk-next 地址
+    const rawUrl = String(data.qrcode_index_url ?? "")
+    const scanUrl = rawUrl.includes("/light/invoke/scan_login")
+        ? rawUrl
+        : token
+          ? `https://bff-pc.qishui.com/light/invoke/scan_login?${new URLSearchParams({
+                token,
+                os: "Windows",
+                computer_name: "Windows-PC",
+            }).toString()}`
+          : rawUrl
     return {
         token,
         qrcode: String(data.qrcode ?? ""),
@@ -530,6 +533,15 @@ function qishuiAuthQrcode(): Promise<QishuiQrSession> {
     return request
 }
 
+function canonicalQrStatus(raw: unknown): string {
+    const value = String(raw ?? "").trim().toLowerCase()
+    if (value === "1" || value === "new" || value === "waiting") return "waiting"
+    if (value === "2" || value === "scanned" || value === "scan") return "scanned"
+    if (value === "3" || value === "confirmed" || value === "confirm") return "confirmed"
+    if (value === "4" || value === "expired") return "expired"
+    return "unknown"
+}
+
 async function qishuiAuthQrcodeStatus(token: string): Promise<{
     status: string
     error_code: number
@@ -542,7 +554,7 @@ async function qishuiAuthQrcodeStatus(token: string): Promise<{
         const sessionid = String(auth.sessionid ?? "")
         if (sessionid && !getQishuiCookie()) setQishuiCookie(`sessionid=${sessionid}`)
         return {
-            status: String(data.status ?? ""),
+            status: canonicalQrStatus(data.status),
             error_code: Number(data.error_code ?? 0) || 0,
             scan_app_id: Number(data.scan_app_id ?? 0) || 0,
             sessionid,
@@ -553,7 +565,7 @@ async function qishuiAuthQrcodeStatus(token: string): Promise<{
     const sessionid = String(auth.sessionid ?? "")
     if (sessionid && !getQishuiCookie()) setQishuiCookie(`sessionid=${sessionid}`)
     return {
-        status: String(data.status ?? ""),
+        status: canonicalQrStatus(data.status),
         error_code: Number(data.error_code ?? 0) || 0,
         scan_app_id: Number(data.scan_app_id ?? 0) || 0,
         sessionid,

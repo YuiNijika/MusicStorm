@@ -1,21 +1,32 @@
 import { invoke } from "@tauri-apps/api/core"
+import { KSM } from "kasumi-bridge"
 
 const LUNA_API = "https://beta-luna.douyin.com"
 const PC_API = "https://api.qishui.com"
 const UA_APP = "Luna/19.1.0 Android"
 const UA_WEB =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
-const UA_PC = "LunaPC/3.0.0(290101097)"
+const UA_PC = "LunaPC/3.7.0(official)"
+const UA_PASSPORT = "LunaPC/3.7.0(official)"
+const QISHUI_AID = "386088"
+const QISHUI_PC_VERSION = "3.7.0"
 const COOKIE_STORAGE = ["musicstorm", "qishui", "cookie"].join("-")
 const DEVICE_KEY = ["musicstorm", "qishui", "device-id"].join("-")
 const INSTALL_KEY = ["musicstorm", "qishui", "install-id"].join("-")
+const CDID_KEY = ["musicstorm", "qishui", "cdid"].join("-")
+const COMPUTER_NAME_KEY = ["musicstorm", "qishui", "computer-name"].join("-")
+
+// passport lite jssdk 参数，缺失会被网关判定为版本过低 (error_code 4031)
+const PASSPORT_JSSDK = {
+    passport_jssdk_version: "4.2.3",
+    passport_jssdk_type: "lite",
+    is_from_ttaccountsdk: "1",
+    account_sdk_source: "web",
+} as const
 
 const PASSPORT_FIXED = {
-    aid: "386088",
-    passport_jssdk_version: "2.4.13",
-    passport_jssdk_type: "normal",
-    is_from_ttaccountsdk: "1",
-    next: "https://api.qishui.com",
+    aid: QISHUI_AID,
+    next: PC_API,
     need_logo: "false",
     need_short_url: "false",
     is_frontier: "true",
@@ -64,6 +75,80 @@ function storedId(key: string, length: number): string {
     } catch {
         return randomDigits(length)
     }
+}
+
+function storedUuid(key: string): string {
+    if (typeof window === "undefined") return "00000000-0000-4000-8000-000000000000"
+    try {
+        const existing = window.localStorage.getItem(key)
+        if (existing) return existing
+        const created =
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+                ? crypto.randomUUID()
+                : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`
+        window.localStorage.setItem(key, created)
+        return created
+    } catch {
+        return "00000000-0000-4000-8000-000000000000"
+    }
+}
+
+let cachedComputerName = ""
+
+async function getComputerName(): Promise<string> {
+    if (cachedComputerName) return cachedComputerName
+    if (typeof window !== "undefined") {
+        try {
+            const stored = window.localStorage.getItem(COMPUTER_NAME_KEY)
+            if (stored && stored.trim()) {
+                cachedComputerName = stored.trim()
+                return cachedComputerName
+            }
+        } catch {
+            // ignore storage error
+        }
+    }
+    try {
+        const info = await KSM.os.getInfo()
+        const host = typeof info.hostname === "string" ? info.hostname.trim() : ""
+        if (host) cachedComputerName = host
+    } catch {
+        // fallback below
+    }
+    if (!cachedComputerName) cachedComputerName = "Windows-PC"
+    if (typeof window !== "undefined") {
+        try {
+            window.localStorage.setItem(COMPUTER_NAME_KEY, cachedComputerName)
+        } catch {
+            // ignore
+        }
+    }
+    return cachedComputerName
+}
+
+function passportCommonParams(): Record<string, QueryValue> {
+    return {
+        aid: QISHUI_AID,
+        device_id: storedId(DEVICE_KEY, 16),
+        iid: storedId(INSTALL_KEY, 16),
+        cdid: storedUuid(CDID_KEY),
+        device_platform: "PC",
+        version_code: QISHUI_PC_VERSION,
+        version_name: QISHUI_PC_VERSION,
+        channel: "official",
+        os: "Windows",
+        language: "zh",
+        ...PASSPORT_JSSDK,
+    }
+}
+
+function canonicalQrStatus(raw: unknown): string {
+    const value = String(raw ?? "").trim().toLowerCase()
+    if (value === "1" || value === "new" || value === "waiting") return "waiting"
+    if (value === "2" || value === "scanned" || value === "scan") return "scanned"
+    if (value === "3" || value === "confirmed" || value === "confirm") return "confirmed"
+    if (value === "4" || value === "expired") return "expired"
+    return "unknown"
 }
 
 function getStoredQishuiCookie(): string {
@@ -188,30 +273,6 @@ function pcPost(path: string, query: Record<string, QueryValue>, payload: JsonRe
         body: JSON.stringify(payload),
         headers: { Accept: "application/json, text/plain, */*", "Content-Type": "application/json; charset=utf-8" },
         userAgent: UA_PC,
-        cookie,
-    })
-}
-
-function webGet(path: string, query: Record<string, QueryValue>, cookie = ""): Promise<{ status: number; data: JsonRecord; cookies: string[] }> {
-    return nativeRequest(`${PC_API}${path}`, {
-        method: "GET",
-        query,
-        headers: { Accept: "application/json, text/plain, */*" },
-        userAgent: UA_WEB,
-        cookie,
-    })
-}
-
-function webPostForm(path: string, query: Record<string, QueryValue>, form: Record<string, string>, cookie = ""): Promise<{ status: number; data: JsonRecord; cookies: string[] }> {
-    return nativeRequest(`${PC_API}${path}`, {
-        method: "POST",
-        query,
-        body: new URLSearchParams(form).toString(),
-        headers: {
-            Accept: "application/json, text/plain, */*",
-            "Content-Type": "application/x-www-form-urlencoded",
-        },
-        userAgent: UA_WEB,
         cookie,
     })
 }
@@ -403,8 +464,8 @@ function pcSearchQuery(keyword: string, params: JsonRecord = {}): Record<string,
         device_id: deviceId,
         cdid: "",
         iid: String(params.iid ?? storedId(INSTALL_KEY, 16)),
-        version_name: "3.0.0",
-        version_code: "30000000",
+        version_name: QISHUI_PC_VERSION,
+        version_code: QISHUI_PC_VERSION,
         channel: "official",
         build_mode: "master",
         network_carrier: "",
@@ -611,22 +672,35 @@ function mergeCookieStrings(...values: string[]): string {
             if (!trimmed) continue
             const eq = trimmed.indexOf("=")
             if (eq <= 0) continue
-            map.set(trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim())
+            const value = trimmed.slice(eq + 1).trim()
+            const name = trimmed.slice(0, eq).trim()
+            if (!value) map.delete(name)
+            else map.set(name, value)
         }
     }
     return [...map.entries()].map(([key, value]) => `${key}=${value}`).join("; ")
 }
 
 function sessionIdFromCookieString(cookie: string): string {
-    const match = /(?:^|;\s*)(?:sessionid|sessionid_ss|sid_tt|sid_guard)=([^;\s]+)/i.exec(cookie)
-    return match?.[1] ?? ""
+    const pairs = cookie.split(";").map((part) => part.trim()).filter(Boolean)
+    for (const key of ["sessionid", "sid_tt", "passport_assist_user", "sessionid_ss", "sid_guard"]) {
+        for (const pair of pairs) {
+            const eq = pair.indexOf("=")
+            if (eq <= 0) continue
+            if (pair.slice(0, eq).trim().toLowerCase() === key) {
+                const value = pair.slice(eq + 1).trim()
+                if (value) return value
+            }
+        }
+    }
+    return ""
 }
 
 function extractSessionId(cookies: string[], data: JsonRecord, body: JsonRecord): string {
     const cookieString = mergeCookieStrings(...cookies)
     const fromCookie = sessionIdFromCookieString(cookieString)
     if (fromCookie) return fromCookie
-    for (const key of ["sessionid", "sessionid_ss", "sid_tt", "sid_guard"]) {
+    for (const key of ["sessionid", "sid_tt", "passport_assist_user", "sessionid_ss", "sid_guard"]) {
         const value = data[key] ?? body[key]
         if (typeof value === "string" && value) return value
     }
@@ -636,15 +710,17 @@ function extractSessionId(cookies: string[], data: JsonRecord, body: JsonRecord)
 }
 
 async function authQrcode(): Promise<JsonRecord> {
-    const response = await webGet("/passport/web/get_qrcode/", {
-        passport_jssdk_version: PASSPORT_FIXED.passport_jssdk_version,
-        passport_jssdk_type: PASSPORT_FIXED.passport_jssdk_type,
-        is_from_ttaccountsdk: PASSPORT_FIXED.is_from_ttaccountsdk,
-        aid: PASSPORT_FIXED.aid,
-        next: PASSPORT_FIXED.next,
-        need_logo: PASSPORT_FIXED.need_logo,
-        need_short_url: PASSPORT_FIXED.need_short_url,
-        is_new_login: PASSPORT_FIXED.is_new_login,
+    const response = await nativeRequest(`${PC_API}/passport/web/get_qrcode/`, {
+        method: "GET",
+        query: {
+            ...passportCommonParams(),
+            next: PC_API,
+            need_logo: "false",
+            need_short_url: "false",
+            is_new_login: "1",
+        },
+        headers: { Accept: "application/json" },
+        userAgent: UA_PASSPORT,
     })
     const data = asRecord(response.data.data ?? response.data)
     const token = String(data.token ?? "")
@@ -654,9 +730,22 @@ async function authQrcode(): Promise<JsonRecord> {
         )
         throw new Error(message)
     }
-    if (token && response.cookies.length) {
+    if (response.cookies.length) {
         authQrcodeCookies.set(token, response.cookies.join("; "))
     }
+    let indexToken = token
+    if (typeof data.qrcode_index_url === "string" && data.qrcode_index_url) {
+        try {
+            const parsed = new URL(data.qrcode_index_url)
+            indexToken = parsed.searchParams.get("token") || token
+        } catch {
+            indexToken = token
+        }
+    }
+    const scanUrl = new URL("https://bff-pc.qishui.com/light/invoke/scan_login")
+    scanUrl.searchParams.set("token", indexToken)
+    scanUrl.searchParams.set("os", "Windows")
+    scanUrl.searchParams.set("computer_name", await getComputerName())
     const rawCopywriting = data.copywriting ?? ""
     let copywriting = typeof rawCopywriting === "string" ? rawCopywriting : ""
     let pageTitle = ""
@@ -677,42 +766,39 @@ async function authQrcode(): Promise<JsonRecord> {
             // keep raw string when upstream is already plain text
         }
     }
-    const scanUrl = token
-        ? `https://bff-pc.qishui.com/light/invoke/scan_login?${new URLSearchParams({
-              token,
-              os: "Windows",
-              computer_name: "MusicStorm",
-          }).toString()}`
-        : String(data.qrcode_index_url ?? "")
     return {
         ...response.data,
         token,
         qrcode: String(data.qrcode ?? ""),
-        qrcode_index_url: scanUrl,
+        qrcode_index_url: scanUrl.toString().replaceAll("+", "%20"),
         expire_time: Number(data.expire_time ?? 0) || 0,
         web_name: String(data.web_name ?? ""),
         copywriting,
         copywriting_title: copywritingTitle,
         copywriting_page_title: pageTitle,
-        scan_app: copywriting.includes("抖音") || copywriting.includes("汽水") ? "douyin" : "",
+        scan_app: "qishui",
     }
 }
 
 async function authQrcodeStatus(token: string): Promise<JsonRecord> {
-    const response = await webPostForm("/passport/web/check_qrconnect/", {
-        need_logo: PASSPORT_FIXED.need_logo,
-        need_short_url: PASSPORT_FIXED.need_short_url,
-        is_frontier: PASSPORT_FIXED.is_frontier,
-        token,
-        is_new_login: PASSPORT_FIXED.is_new_login,
-        next: PASSPORT_FIXED.next,
-    }, {
-        passport_jssdk_version: PASSPORT_FIXED.passport_jssdk_version,
-        passport_jssdk_type: PASSPORT_FIXED.passport_jssdk_type,
-        is_from_ttaccountsdk: PASSPORT_FIXED.is_from_ttaccountsdk,
-        aid: PASSPORT_FIXED.aid,
-        iid: PASSPORT_FIXED.iid,
-    }, authQrcodeCookies.get(token) ?? "")
+    const response = await nativeRequest(`${PC_API}/passport/web/check_qrconnect/`, {
+        method: "POST",
+        query: passportCommonParams(),
+        body: new URLSearchParams({
+            need_logo: "false",
+            need_short_url: "false",
+            is_frontier: "true",
+            token,
+            is_new_login: "1",
+            next: PC_API,
+        }).toString(),
+        headers: {
+            Accept: "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        userAgent: UA_PASSPORT,
+        cookie: authQrcodeCookies.get(token) ?? "",
+    })
     const data = asRecord(response.data.data ?? response.data)
     const mergedCookie = mergeCookieStrings(
         authQrcodeCookies.get(token) ?? "",
@@ -726,12 +812,14 @@ async function authQrcodeStatus(token: string): Promise<JsonRecord> {
     if (sessionid) {
         setStoredQishuiCookie(sessionCookie)
     }
+    const rawStatus = data.status ?? response.data.status ?? ""
     return {
         ...response.data,
-        status: String(data.status ?? response.data.status ?? ""),
-        error_code: Number(data.error_code ?? 0) || 0,
+        status: canonicalQrStatus(rawStatus),
+        raw_status: String(rawStatus ?? ""),
+        error_code: Number(data.error_code ?? response.data.error_code ?? 0) || 0,
         scan_app_id: Number(data.scan_app_id ?? 0) || 0,
-        auth: { aid: PASSPORT_FIXED.aid, sessionid },
+        auth: { aid: QISHUI_AID, sessionid },
     }
 }
 
@@ -764,7 +852,7 @@ async function mePlaylists(): Promise<JsonRecord> {
     const body = (await pcGet("/luna/pc/me/playlist", {
         aid: PASSPORT_FIXED.aid,
         iid: PASSPORT_FIXED.iid,
-        version_code: PASSPORT_FIXED.version_code,
+        version_code: QISHUI_PC_VERSION,
     }, cookie)).data
     return {
         playlists: asArray(body.playlists).map((item) => unwrapPlaylist(item)).filter((item): item is RawPlaylist => item !== null),
