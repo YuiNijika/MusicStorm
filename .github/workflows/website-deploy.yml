@@ -1,0 +1,87 @@
+name: Deploy Web Version to website branch
+
+# 当前主分支前端变化时自动构建网页版，并用纯静态产物整树替换 website 分支；
+# GitHub Pages (music.miomoe.cn, legacy branch source) 从 website 分支发布。
+# 手动触发：Actions → Deploy Web Version to website branch → Run workflow。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/website-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages-deploy-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-publish:
+    name: Build web version and publish to website branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Check out MusicStorm
+        uses: actions/checkout@v4
+
+      - name: Check out Kasumi bridge dependency
+        # package.json 通过 link:../../Kasumi/packages/* 引用同级 Kasumi 工作区
+        run: git clone --depth 1 https://github.com/YuiNijika/Kasumi.git ../../Kasumi
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Build Kasumi bridge
+        run: |
+          cd ../../Kasumi
+          pnpm install --frozen-lockfile
+          pnpm --filter kasumi-bridge build
+
+      - name: Install MusicStorm dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web version
+        run: pnpm run frontend:build
+
+      - name: Stage static site
+        # 先组装到临时目录并校验关键产物；任何一步失败不污染 website 分支
+        run: |
+          rm -rf /tmp/ms-web
+          mkdir -p /tmp/ms-web
+          cp -r frontend/dist/. /tmp/ms-web/
+          touch /tmp/ms-web/.nojekyll
+          printf 'music.miomoe.cn\n' > /tmp/ms-web/CNAME
+          test -f /tmp/ms-web/index.html
+          test -f /tmp/ms-web/player.html
+          test -f /tmp/ms-web/icon.svg
+          test -d /tmp/ms-web/assets
+          test "$(find /tmp/ms-web/assets -name '*.js' -print -quit)" != ""
+          test -f /tmp/ms-web/CNAME
+
+      - name: Publish to website branch
+        # orphan 分支整树替换 + force push：website 只保留当前网页版产物
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan website-publish
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -r /tmp/ms-web/. .
+          git add -A
+          git commit -m "chore(website): publish pages"
+          git push origin HEAD:website --force
