@@ -1,4 +1,6 @@
-import { AudioLines, Check, Headphones, Music2 } from "lucide-react"
+import { Check } from "lucide-react"
+
+import { ModeIcon } from "@/components/mode-icon"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -14,12 +16,6 @@ import {
     type FrontendMode,
 } from "@/lib/frontend-mode"
 import { cn } from "@/lib/utils"
-
-const MODE_ICONS = {
-    netease: Music2,
-    qishui: Headphones,
-    bilibili: AudioLines,
-} as const
 
 const MODE_BUTTON_LABEL: Record<FrontendMode, string> = {
     netease: "网易云",
@@ -53,7 +49,6 @@ function FirstModeDialog({ mode, onSelect }: FirstModeDialogProps) {
                     aria-label="默认模式"
                 >
                     {FRONTEND_MODE_OPTIONS.map((option) => {
-                        const Icon = MODE_ICONS[option.id]
                         const selected = selectedMode === option.id
                         return (
                             <button
@@ -72,19 +67,7 @@ function FirstModeDialog({ mode, onSelect }: FirstModeDialogProps) {
                                 )}
                             >
                                 <span className="flex w-full items-center justify-between">
-                                    <span
-                                        className={cn(
-                                            "flex size-10 items-center justify-center rounded-xl",
-                                            selected
-                                                ? "bg-primary/15 text-primary"
-                                                : "bg-[var(--surface-fill-hover)] text-muted-foreground",
-                                        )}
-                                    >
-                                        <Icon
-                                            className="size-5"
-                                            aria-hidden="true"
-                                        />
-                                    </span>
+                                    <ModeIcon mode={option.id} className="size-10" />
                                     {selected ? (
                                         <Check
                                             className="size-4 text-primary"

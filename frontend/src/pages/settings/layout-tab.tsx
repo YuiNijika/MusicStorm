@@ -6,7 +6,6 @@ import {
     Home,
     Headphones,
     Library,
-    Music2,
     Podcast,
     Search,
     type LucideIcon,
@@ -14,6 +13,7 @@ import {
 import { useState } from "react"
 
 import { useFrontendMode } from "@/components/app/frontend-mode-provider"
+import { ModeIcon } from "@/components/mode-icon"
 import { DragList } from "@/components/music/drag-list"
 import { Switch } from "@/components/ui/switch"
 import {
@@ -42,12 +42,6 @@ const MODULE_ICONS: Record<WorkspaceModuleId, LucideIcon> = {
     radios: Podcast,
     stats: BarChart3,
 }
-
-const MODE_ICONS = {
-    netease: Music2,
-    qishui: Headphones,
-    bilibili: AudioLines,
-} as const
 
 type LayoutRow = WorkspaceLayoutItem & WorkspaceModule
 
@@ -115,7 +109,6 @@ function LayoutTab() {
                     className="grid grid-cols-1 gap-2 sm:grid-cols-3"
                 >
                     {FRONTEND_MODE_OPTIONS.map((option) => {
-                        const Icon = MODE_ICONS[option.id]
                         const active = mode === option.id
                         return (
                             <button
@@ -139,10 +132,7 @@ function LayoutTab() {
                                         "bg-primary/10 text-primary",
                                     )}
                                 >
-                                    <Icon
-                                        className="size-4"
-                                        aria-hidden="true"
-                                    />
+                                    <ModeIcon mode={option.id} className="size-5" />
                                 </span>
                                 <span className="min-w-0">
                                     <span className="flex items-center gap-2 text-[14px] font-semibold">

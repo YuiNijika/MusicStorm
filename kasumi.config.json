@@ -83,7 +83,10 @@
         "https://p5.music.126.net",
         "https://p6.music.126.net",
         "https://p7.music.126.net",
-        "https://p8.music.126.net"
+        "https://p8.music.126.net",
+        "https://beta-luna.douyin.com",
+        "https://api.qishui.com",
+        "https://music.douyin.com"
       ],
       "cspSources": [
         "https://*.music.126.net",
@@ -155,7 +158,10 @@
         "https://p5.music.126.net",
         "https://p6.music.126.net",
         "https://p7.music.126.net",
-        "https://p8.music.126.net"
+        "https://p8.music.126.net",
+        "https://beta-luna.douyin.com",
+        "https://api.qishui.com",
+        "https://music.douyin.com"
       ],
       "cspSources": [
         "https://*.music.126.net",

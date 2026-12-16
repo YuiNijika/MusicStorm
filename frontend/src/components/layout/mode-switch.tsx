@@ -1,4 +1,6 @@
-import { Check, ChevronDown, Headphones, AudioLines, Music2 } from "lucide-react"
+import { Check, ChevronDown } from "lucide-react"
+
+import { ModeIcon } from "@/components/mode-icon"
 
 import { useFrontendMode } from "@/components/app/frontend-mode-provider"
 import {
@@ -21,12 +23,6 @@ type ModeSwitchProps = {
     onNavigate: (route: AppRoute) => void
     className?: string
 }
-
-const MODE_ICONS = {
-    netease: Music2,
-    qishui: Headphones,
-    bilibili: AudioLines,
-} as const
 
 // 菜单项与触发按钮统一显示 icon + text，窄栏触发按钮只保留 icon
 const MODE_LABELS: Record<FrontendMode, string> = {
@@ -51,7 +47,6 @@ function ModeSwitch({
     className,
 }: ModeSwitchProps) {
     const { mode, layouts, setMode } = useFrontendMode()
-    const CurrentIcon = MODE_ICONS[mode]
     const currentLabel =
         FRONTEND_MODE_OPTIONS.find((item) => item.id === mode)?.label ?? ""
 
@@ -81,10 +76,9 @@ function ModeSwitch({
                     className,
                 )}
             >
-                <CurrentIcon
-                    className={variant === "icon" ? "size-[18px]" : "size-4"}
-                    strokeWidth={1.8}
-                    aria-hidden="true"
+                <ModeIcon
+                    mode={mode}
+                    className={variant === "icon" ? "size-[20px]" : "size-4"}
                 />
                 {variant === "full" ? (
                     <>
@@ -95,7 +89,6 @@ function ModeSwitch({
             </DropdownMenuTrigger>
             <DropdownMenuContent align={variant === "icon" ? "end" : "start"} side="top" className="min-w-[168px] p-1">
                 {FRONTEND_MODE_OPTIONS.map((item) => {
-                    const Icon = MODE_ICONS[item.id]
                     const active = mode === item.id
                     return (
                         <DropdownMenuItem
@@ -103,7 +96,7 @@ function ModeSwitch({
                             onClick={() => switchMode(item.id)}
                             className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2"
                         >
-                            <Icon className="size-4 shrink-0" aria-hidden="true" />
+                            <ModeIcon mode={item.id} className="size-4" />
                             <span className="min-w-0 flex-1 truncate">{MODE_LABELS[item.id]}</span>
                             {active ? (
                                 <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />

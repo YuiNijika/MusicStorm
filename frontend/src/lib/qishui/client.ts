@@ -1,4 +1,12 @@
 import type { Playlist, Track } from "@/lib/types"
+import {
+    builtinAudioUrl,
+    builtinLyric,
+    builtinPlaylistDetail,
+    builtinRecommendPlaylists,
+    builtinSearch,
+    isBuiltinQishuiRuntime,
+} from "@/lib/qishui/builtin"
 
 const BASE_KEY = "musicstorm-qishui-base-url"
 const QISHUI_COOKIE_STORAGE = ["musicstorm", "qishui", "cookie"].join("-")
@@ -23,6 +31,15 @@ export function setQishuiBaseUrl(value: string): void {
         else window.localStorage.removeItem(BASE_KEY)
     } catch {
         // ignore
+    }
+}
+
+function useBuiltinQishui(): boolean {
+    if (!isBuiltinQishuiRuntime()) return false
+    try {
+        return window.localStorage.getItem(["musicstorm", "qishui", "mode"].join("-")) !== "external"
+    } catch {
+        return true
     }
 }
 
@@ -161,10 +178,12 @@ export type QishuiSearchResult = {
 }
 
 async function searchQishui(keyword: string): Promise<QishuiSearchResult> {
-    const data = await qishuiRequest<{
-        tracks?: QishuiTrackRaw[]
-        playlists?: QishuiPlaylistRaw[]
-    }>("search", { keywords: keyword, keyword, q: keyword, count: 30 })
+    const data = useBuiltinQishui()
+        ? await builtinSearch(keyword)
+        : await qishuiRequest<{
+              tracks?: QishuiTrackRaw[]
+              playlists?: QishuiPlaylistRaw[]
+          }>("search", { keywords: keyword, keyword, q: keyword, count: 30 })
     return {
         tracks: (data?.tracks ?? []).map(normalizeQishuiTrack).filter((item): item is Track => item !== null),
         playlists: (data?.playlists ?? [])
@@ -174,10 +193,12 @@ async function searchQishui(keyword: string): Promise<QishuiSearchResult> {
 }
 
 async function fetchQishuiRecommendedPlaylists(count = 12): Promise<Playlist[]> {
-    const data = await qishuiRequest<{ playlists?: QishuiPlaylistRaw[] }>(
-        "recommend/playlist",
-        { count },
-    )
+    const data = useBuiltinQishui()
+        ? await builtinRecommendPlaylists(count)
+        : await qishuiRequest<{ playlists?: QishuiPlaylistRaw[] }>(
+              "recommend/playlist",
+              { count },
+          )
     return (data?.playlists ?? [])
         .map(normalizeQishuiPlaylist)
         .filter((item): item is Playlist => item !== null)
@@ -189,12 +210,33 @@ export type QishuiPlaylistDetail = {
 }
 
 async function fetchQishuiPlaylist(id: string): Promise<QishuiPlaylistDetail> {
-    const data = await qishuiRequest<{
-        playlist?: QishuiPlaylistRaw
-        media_resources?: Array<QishuiTrackRaw & { entity?: { track_wrapper?: { track?: QishuiTrackRaw }; track?: QishuiTrackRaw } }>
+    const data = useBuiltinQishui()
+        ? await builtinPlaylistDetail(id)
+        : await qishuiRequest<{
+              playlist?: QishuiPlaylistRaw
+              media_resources?: Array<
+                  QishuiTrackRaw & {
+                      entity?: {
+                          track_wrapper?: { track?: QishuiTrackRaw }
+                          track?: QishuiTrackRaw
+                      }
+                  }
+              >
+              tracks?: QishuiTrackRaw[]
+          }>("playlist/detail", { playlist_id: id, count: 50 })
+    const raw = data as {
+        playlist?: QishuiPlaylistRaw | null
+        media_resources?: Array<
+            QishuiTrackRaw & {
+                entity?: {
+                    track_wrapper?: { track?: QishuiTrackRaw }
+                    track?: QishuiTrackRaw
+                }
+            }
+        >
         tracks?: QishuiTrackRaw[]
-    }>("playlist/detail", { playlist_id: id, count: 50 })
-    const media = data?.media_resources ?? []
+    }
+    const media = raw?.media_resources ?? []
     const tracks = media
         .map((item) => {
             const entity = item.entity
@@ -202,10 +244,12 @@ async function fetchQishuiPlaylist(id: string): Promise<QishuiPlaylistDetail> {
             return normalizeQishuiTrack(track)
         })
         .filter((item): item is Track => item !== null)
-    const extra = (data?.tracks ?? []).map(normalizeQishuiTrack).filter((item): item is Track => item !== null)
+    const extra = (raw?.tracks ?? [])
+        .map(normalizeQishuiTrack)
+        .filter((item): item is Track => item !== null)
     const seen = new Set<string>()
     return {
-        playlist: normalizeQishuiPlaylist(data?.playlist),
+        playlist: normalizeQishuiPlaylist(raw?.playlist),
         tracks: [...tracks, ...extra].filter((track) => {
             if (seen.has(track.id)) return false
             seen.add(track.id)
@@ -215,6 +259,9 @@ async function fetchQishuiPlaylist(id: string): Promise<QishuiPlaylistDetail> {
 }
 
 async function fetchQishuiAudioUrl(trackId: string): Promise<string> {
+    if (useBuiltinQishui()) {
+        return upgradeUrl(await builtinAudioUrl(trackId))
+    }
     const data = await qishuiRequest<{
         audio_url?: string
         url?: string
@@ -227,6 +274,9 @@ async function fetchQishuiAudioUrl(trackId: string): Promise<string> {
 
 async function fetchQishuiLyric(trackId: string): Promise<string> {
     try {
+        if (useBuiltinQishui()) {
+            return await builtinLyric(trackId)
+        }
         const data = await qishuiRequest<{
             lrc?: string
             lyric?: string
