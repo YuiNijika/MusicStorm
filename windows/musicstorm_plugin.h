@@ -57,6 +57,8 @@ constexpr std::uint64_t kMaxCoverBytes = 16 * 1024 * 1024;
 // 回包的 MUSIC_U=（空）串到登录请求上，也避免并发请求互相清 jar。
 constexpr char kNeteaseCookieJarPrefix[] = "netease";
 std::atomic<std::uint64_t> nextNeteaseCookieJarSeq{1};
+constexpr char kQishuiCookieJarPrefix[] = "qishui";
+std::atomic<std::uint64_t> nextQishuiCookieJarSeq{1};
 
 const std::vector<std::string>& AudioExtensions() {
     static const std::vector<std::string> extensions = {
@@ -2042,6 +2044,105 @@ inline Json MusicStormPlugin::Dispatch(
         }
         return Json{{"path", path}, {"reused", false}};
     }
+    if (name == "qishui_http_request") {
+        if (!context.host_services) {
+            throw KSMHostException(
+                "NOT_SUPPORTED",
+                "The HTTP service is not configured."
+            );
+        }
+        const std::string url = Trimmed(RequiredString(payload, "url"));
+        const bool allowed =
+            url.starts_with("https://beta-luna.douyin.com/") ||
+            url.starts_with("https://api.qishui.com/") ||
+            url.starts_with("https://music.douyin.com/");
+        if (!allowed) {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "不允许的汽水音乐请求域名。"
+            );
+        }
+        std::string method = Trimmed(StringField(payload, "method"));
+        if (method.empty()) {
+            method = "GET";
+        }
+        if (method != "GET" && method != "POST") {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "不支持的请求方法。"
+            );
+        }
+        KSMHttpRequestSpec request;
+        request.url = url;
+        request.method = method;
+        if (payload.contains("headers") && payload.at("headers").is_object()) {
+            for (const auto& entry : payload.at("headers").items()) {
+                if (!entry.value().is_string()) {
+                    continue;
+                }
+                const std::string header_name = LowerAscii(entry.key());
+                if (
+                    header_name == "user-agent" ||
+                    header_name == "referer" ||
+                    header_name == "cookie"
+                ) {
+                    continue;
+                }
+                request.headers.push_back(
+                    KSMHttpHeader{entry.key(), entry.value().get<std::string>()}
+                );
+            }
+        }
+        if (method == "POST") {
+            request.body = StringField(payload, "body");
+        }
+        const std::string user_agent = StringField(payload, "userAgent");
+        if (!user_agent.empty()) {
+            request.user_agent = user_agent;
+        }
+        const std::string referer = StringField(payload, "referer");
+        if (!referer.empty()) {
+            request.referer = referer;
+        }
+        const std::string cookie = StringField(payload, "cookie");
+        if (!cookie.empty()) {
+            request.cookie_header = cookie;
+        }
+        const std::string jar_id = std::string(kQishuiCookieJarPrefix) + ":" +
+            std::to_string(nextQishuiCookieJarSeq.fetch_add(1));
+        request.jar_id = jar_id;
+        const auto response = context.host_services->HttpRequest(
+            request,
+            context.request_id
+        );
+        if (!response) {
+            throw KSMHostException("IO_ERROR", "汽水音乐请求失败。");
+        }
+        std::string response_body = ReadHttpResponseText(
+            context,
+            *response,
+            "汽水音乐响应文件无法读取。"
+        );
+        if (response_body.size() > 8 * 1024 * 1024) {
+            throw KSMHostException("RESOURCE_LIMIT", "响应过大。");
+        }
+        Json cookies = Json::array();
+        const auto stored_cookies = context.host_services->GetCookies(jar_id, url);
+        if (stored_cookies) {
+            for (const auto& item : *stored_cookies) {
+                if (!item.name.empty()) {
+                    cookies.push_back(item.name + "=" + item.value);
+                }
+            }
+        }
+        context.host_services->ClearCookies(jar_id, url);
+        return Json{
+            {"status", response->status},
+            {"body", std::move(response_body)},
+            {"cookies", std::move(cookies)}
+        };
+    }
+
     if (name == "netease_http_post" || name == "netease_http_request") {
         // 网易云 / 外部 API 走与 Tauri2 一致的 reqwest(rustls) 后端，
         // 不再使用宿主 WinHTTP(Schannel)：后者在 163 eapi 风控链路上

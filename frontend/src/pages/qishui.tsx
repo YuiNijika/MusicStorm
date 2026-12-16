@@ -2,18 +2,35 @@ import {
     ArrowLeft,
     Headphones,
     Loader2,
+    LogIn,
+    LogOut,
     Pause,
     Play,
     RefreshCw,
     Search,
 } from "lucide-react"
+import QRCode from "qrcode"
 import { useCallback, useEffect, useState, type FormEvent } from "react"
 
 import { Cover } from "@/components/music/cover"
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog"
 import { usePlayer } from "@/hooks/use-player"
+import { notifySuccess, notifyWarning } from "@/lib/notify"
 import {
     fetchQishuiPlaylist,
     fetchQishuiRecommendedPlaylists,
+    getQishuiCookie,
+    qishuiAuthMe,
+    qishuiAuthQrcode,
+    qishuiAuthQrcodeStatus,
+    qishuiLogout,
+    qishuiMePlaylists,
     searchQishui,
 } from "@/lib/qishui/client"
 import type { Playlist, Track } from "@/lib/types"
@@ -87,6 +104,20 @@ function QishuiPage() {
     const [searching, setSearching] = useState(false)
     const [error, setError] = useState<string | null>(null)
     const [revision, setRevision] = useState(0)
+    const [profile, setProfile] = useState<{
+        id: string
+        nickname: string
+        douyin_id: string
+        is_vip: boolean
+        vip_stage: string
+        avatar_url: string
+    } | null>(null)
+    const [myPlaylists, setMyPlaylists] = useState<Playlist[]>([])
+    const [loginOpen, setLoginOpen] = useState(false)
+    const [loginLoading, setLoginLoading] = useState(false)
+    const [loginMessage, setLoginMessage] = useState("")
+    const [qrImage, setQrImage] = useState("")
+    const [loginRevision, setLoginRevision] = useState(0)
 
     const loadHome = useCallback(() => {
         let active = true
@@ -110,6 +141,103 @@ function QishuiPage() {
     }, [])
 
     useEffect(() => loadHome(), [loadHome, revision])
+
+    const refreshAccount = useCallback(() => {
+        if (!getQishuiCookie()) {
+            setProfile(null)
+            setMyPlaylists([])
+            return
+        }
+        void qishuiAuthMe()
+            .then((me) => {
+                setProfile(me)
+                void qishuiMePlaylists()
+                    .then((result) => setMyPlaylists(result.playlists))
+                    .catch(() => setMyPlaylists([]))
+            })
+            .catch(() => {
+                qishuiLogout()
+                setProfile(null)
+                setMyPlaylists([])
+            })
+    }, [])
+
+    useEffect(() => refreshAccount(), [refreshAccount])
+
+    useEffect(() => {
+        if (!loginOpen) {
+            setLoginMessage("")
+            setQrImage("")
+            setLoginLoading(false)
+            return
+        }
+        let active = true
+        let token = ""
+        let stop = false
+        let timer: number | undefined
+        setLoginLoading(true)
+        setLoginMessage("正在获取登录二维码…")
+        setQrImage("")
+        void qishuiAuthQrcode()
+            .then(async (qr) => {
+                if (!active) return
+                token = qr.token
+                const imageSource = qr.qrcode && (qr.qrcode.startsWith("data:") || qr.qrcode.startsWith("http"))
+                    ? qr.qrcode
+                    : await QRCode.toDataURL(qr.qrcode_index_url || qr.qrcode, { width: 220, margin: 1 })
+                if (!active) return
+                setQrImage(imageSource)
+                setLoginMessage(qr.copywriting || "请使用抖音 App 扫码登录")
+                setLoginLoading(false)
+                const poll = async () => {
+                    if (!active || stop || !token) return
+                    try {
+                        const result = await qishuiAuthQrcodeStatus(token)
+                        if (!active) return
+                        if (result.sessionid) {
+                            stop = true
+                            setLoginMessage("登录成功")
+                            notifySuccess("汽水音乐登录成功", {
+                                description: "已同步账号歌单",
+                            })
+                            refreshAccount()
+                            setLoginOpen(false)
+                            return
+                        }
+                        if (result.status === "1") {
+                            setLoginMessage("已扫码，请在抖音 App 中确认登录")
+                        } else if (result.status === "2") {
+                            setLoginMessage("已确认，正在完成登录…")
+                        } else if (result.error_code) {
+                            setLoginMessage("二维码已失效，请刷新重试")
+                            stop = true
+                            return
+                        }
+                    } catch {
+                        // 单次轮询失败继续等待下一次
+                    }
+                    if (active && !stop) timer = window.setTimeout(poll, 2000)
+                }
+                timer = window.setTimeout(poll, 1500)
+            })
+            .catch((reason: unknown) => {
+                if (!active) return
+                setLoginLoading(false)
+                setLoginMessage(describeError(reason))
+            })
+        return () => {
+            active = false
+            stop = true
+            if (timer) window.clearTimeout(timer)
+        }
+    }, [loginOpen, loginRevision, refreshAccount])
+
+    function handleLogout() {
+        qishuiLogout()
+        setProfile(null)
+        setMyPlaylists([])
+        notifyWarning("已退出汽水音乐账号")
+    }
 
     async function handleSearch(event: FormEvent) {
         event.preventDefault()
@@ -190,6 +318,54 @@ function QishuiPage() {
                     </button>
                 </form>
             </header>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-fill)] px-4 py-3">
+                {profile ? (
+                    <div className="flex min-w-0 items-center gap-2.5">
+                        {profile.avatar_url ? (
+                            <img
+                                src={profile.avatar_url}
+                                alt=""
+                                className="size-9 rounded-full object-cover"
+                                referrerPolicy="no-referrer"
+                            />
+                        ) : (
+                            <span className="flex size-9 items-center justify-center rounded-full bg-teal-500/15 text-sm font-semibold text-teal-700 dark:text-teal-300">
+                                {profile.nickname.slice(0, 1) || "汽"}
+                            </span>
+                        )}
+                        <div className="min-w-0">
+                            <p className="truncate text-sm font-medium">{profile.nickname || "汽水音乐用户"}</p>
+                            <p className="truncate text-xs text-muted-foreground">
+                                {profile.is_vip ? `VIP${profile.vip_stage ? ` · ${profile.vip_stage}` : ""}` : "汽水音乐已登录"}
+                                {profile.douyin_id ? ` · 抖音号 ${profile.douyin_id}` : ""}
+                            </p>
+                        </div>
+                    </div>
+                ) : (
+                    <p className="text-xs text-muted-foreground">
+                        登录后同步汽水账号歌单与收藏
+                    </p>
+                )}
+                {profile ? (
+                    <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 text-xs text-muted-foreground transition-colors hover:bg-[var(--surface-fill-hover)] hover:text-foreground"
+                    >
+                        <LogOut className="size-3.5" aria-hidden="true" />
+                        退出登录
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        onClick={() => setLoginOpen(true)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                    >
+                        <LogIn className="size-3.5" aria-hidden="true" />
+                        登录汽水音乐
+                    </button>
+                )}
+            </div>
 
             {error ? (
                 <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-fill)] px-6 py-12 text-center">
@@ -299,6 +475,33 @@ function QishuiPage() {
                         </p>
                     ) : null}
 
+                    {profile && myPlaylists.length > 0 && !submittedKeyword ? (
+                        <section className="space-y-3">
+                            <h2 className="text-base font-semibold">我的歌单</h2>
+                            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                                {myPlaylists.map((playlist) => (
+                                    <button
+                                        key={`mine-${playlist.id}`}
+                                        type="button"
+                                        onClick={() => void openPlaylist(playlist)}
+                                        className="group text-left"
+                                    >
+                                        <Cover
+                                            src={playlist.coverUrl}
+                                            alt={playlist.title}
+                                            size="lg"
+                                            className="aspect-square w-full rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
+                                        />
+                                        <p className="mt-2 line-clamp-2 text-sm font-medium">{playlist.title}</p>
+                                        <p className="mt-1 text-xs text-muted-foreground">
+                                            {playlist.trackCount ? `${playlist.trackCount} 首` : "我的歌单"}
+                                        </p>
+                                    </button>
+                                ))}
+                            </div>
+                        </section>
+                    ) : null}
+
                     {showPlaylistGrid ? (
                         <section className="space-y-3">
                             <h2 className="text-base font-semibold">
@@ -335,6 +538,40 @@ function QishuiPage() {
                     ) : null}
                 </>
             ) : null}
+
+            <Dialog open={loginOpen} onOpenChange={setLoginOpen}>
+                <DialogContent className="max-w-sm">
+                    <DialogHeader>
+                        <DialogTitle>登录汽水音乐</DialogTitle>
+                        <DialogDescription>
+                            使用抖音 App 扫码登录，汽水音乐与抖音账号互通。
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="flex flex-col items-center gap-3">
+                        <div className="flex size-56 items-center justify-center overflow-hidden rounded-2xl border border-[var(--border)] bg-white p-3">
+                            {loginLoading ? (
+                                <Loader2 className="size-7 animate-spin text-muted-foreground" aria-hidden="true" />
+                            ) : qrImage ? (
+                                <img src={qrImage} alt="汽水音乐登录二维码" className="size-full object-contain" />
+                            ) : (
+                                <span className="text-center text-xs text-muted-foreground">{loginMessage || "二维码暂不可用"}</span>
+                            )}
+                        </div>
+                        <p className="min-h-5 text-center text-xs text-muted-foreground">
+                            {loginMessage}
+                        </p>
+                        <button
+                            type="button"
+                            onClick={() => setLoginRevision((value) => value + 1)}
+                            disabled={loginLoading}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--border)] px-3 py-2 text-xs hover:bg-[var(--surface-fill-hover)] disabled:opacity-50"
+                        >
+                            <RefreshCw className="size-3.5" aria-hidden="true" />
+                            刷新二维码
+                        </button>
+                    </div>
+                </DialogContent>
+            </Dialog>
         </div>
     )
 }

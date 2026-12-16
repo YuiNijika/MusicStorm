@@ -1,4 +1,4 @@
-import { KSM, type KSMJsonValue } from "kasumi-bridge"
+import { invoke } from "@tauri-apps/api/core"
 
 const LUNA_API = "https://beta-luna.douyin.com"
 const PC_API = "https://api.qishui.com"
@@ -6,10 +6,42 @@ const UA_APP = "Luna/19.1.0 Android"
 const UA_WEB =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36"
 const UA_PC = "LunaPC/3.0.0(290101097)"
-const DEVICE_KEY = "musicstorm-qishui-device-id"
-const INSTALL_KEY = "musicstorm-qishui-install-id"
+const COOKIE_STORAGE = ["musicstorm", "qishui", "cookie"].join("-")
+const DEVICE_KEY = ["musicstorm", "qishui", "device-id"].join("-")
+const INSTALL_KEY = ["musicstorm", "qishui", "install-id"].join("-")
+
+const PASSPORT_FIXED = {
+    aid: "386088",
+    passport_jssdk_version: "2.4.13",
+    passport_jssdk_type: "normal",
+    is_from_ttaccountsdk: "1",
+    next: "https://api.qishui.com",
+    need_logo: "false",
+    need_short_url: "false",
+    is_frontier: "true",
+    is_new_login: "1",
+    iid: "27960026095955",
+    version_code: "30020100",
+} as const
 
 type QueryValue = string | number | boolean | undefined | null
+type JsonRecord = Record<string, unknown>
+
+type NativeResponse = {
+    status: number
+    body: string
+    cookies: string[]
+}
+
+type RequestOptions = {
+    method?: "GET" | "POST"
+    query?: Record<string, QueryValue>
+    body?: string
+    headers?: Record<string, string>
+    userAgent?: string
+    referer?: string
+    cookie?: string
+}
 
 function isTauriRuntime(): boolean {
     return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
@@ -21,7 +53,7 @@ function randomDigits(length: number): string {
     return out
 }
 
-function storedDeviceId(key: string, length: number): string {
+function storedId(key: string, length: number): string {
     if (typeof window === "undefined") return randomDigits(length)
     try {
         const existing = window.localStorage.getItem(key)
@@ -34,7 +66,26 @@ function storedDeviceId(key: string, length: number): string {
     }
 }
 
-function appendQuery(url: URL, query: Record<string, QueryValue> | undefined): URL {
+function getStoredQishuiCookie(): string {
+    if (typeof window === "undefined") return ""
+    try {
+        return window.localStorage.getItem(COOKIE_STORAGE) ?? ""
+    } catch {
+        return ""
+    }
+}
+
+function setStoredQishuiCookie(cookie: string): void {
+    if (typeof window === "undefined") return
+    try {
+        if (cookie.trim()) window.localStorage.setItem(COOKIE_STORAGE, cookie.trim())
+        else window.localStorage.removeItem(COOKIE_STORAGE)
+    } catch {
+        // ignore storage errors
+    }
+}
+
+function appendQuery(url: URL, query?: Record<string, QueryValue>): URL {
     if (!query) return url
     for (const [key, value] of Object.entries(query)) {
         if (value === undefined || value === null || value === "") continue
@@ -43,60 +94,9 @@ function appendQuery(url: URL, query: Record<string, QueryValue> | undefined): U
     return url
 }
 
-async function nativeJsonRequest(
-    url: string,
-    options: {
-        method?: "GET" | "POST"
-        query?: Record<string, QueryValue>
-        body?: Record<string, unknown>
-        userAgent?: string
-        referer?: string
-        cookie?: string
-    } = {},
-): Promise<Record<string, unknown>> {
-    if (!isTauriRuntime()) {
-        throw new Error("汽水音乐内置接口仅在桌面应用中可用")
-    }
-    const target = appendQuery(new URL(url), options.query)
-    const headers: Array<{ name: string; value: string }> = [
-        { name: "Accept", value: "application/json, text/plain, */*" },
-    ]
-    if (options.body !== undefined) {
-        headers.push({ name: "Content-Type", value: "application/json; charset=utf-8" })
-    }
-    if (options.cookie) {
-        headers.push({ name: "Cookie", value: options.cookie })
-    }
-    // KSM.http.request 底层同时接受 userAgent / referer 字段，前端类型未显式暴露
-    const response = await KSM.http.request({
-        url: target.toString(),
-        method: options.method ?? "GET",
-        headers,
-        body:
-            options.body === undefined
-                ? { kind: "empty" }
-                : { kind: "json", value: options.body as KSMJsonValue },
-        response: "json",
-        timeoutMs: 15000,
-        ...(options.userAgent ? { userAgent: options.userAgent } : {}),
-        ...(options.referer ? { referer: options.referer } : {}),
-    } as Parameters<typeof KSM.http.request>[0])
-    if (response.status < 200 || response.status >= 300) {
-        throw new Error(`汽水音乐请求失败 HTTP ${response.status}`)
-    }
-    const body = response.body
-    if (body.kind === "json") {
-        return (body.value ?? {}) as Record<string, unknown>
-    }
-    if (body.kind === "text") {
-        return JSON.parse(body.text) as Record<string, unknown>
-    }
-    return {}
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
+function asRecord(value: unknown): JsonRecord {
     return value && typeof value === "object" && !Array.isArray(value)
-        ? (value as Record<string, unknown>)
+        ? (value as JsonRecord)
         : {}
 }
 
@@ -104,9 +104,121 @@ function asArray(value: unknown): unknown[] {
     return Array.isArray(value) ? value : []
 }
 
-type RawPlaylist = Record<string, unknown>
-type RawTrack = Record<string, unknown>
-type RawResource = Record<string, unknown>
+function parseBody(text: string): JsonRecord {
+    if (!text.trim()) return {}
+    try {
+        const parsed = JSON.parse(text) as unknown
+        return asRecord(parsed)
+    } catch {
+        return {}
+    }
+}
+
+async function nativeRequest(url: string, options: RequestOptions = {}): Promise<{
+    status: number
+    data: JsonRecord
+    cookies: string[]
+}> {
+    if (!isTauriRuntime()) {
+        throw new Error("汽水音乐内置接口仅在桌面/移动应用中可用")
+    }
+    const target = appendQuery(new URL(url), options.query)
+    const method = options.method ?? "GET"
+    const payload: Record<string, unknown> = {
+        url: target.toString(),
+        method,
+        headers: options.headers ?? {},
+        body: method === "POST" ? (options.body ?? "") : "",
+    }
+    if (options.userAgent) payload.userAgent = options.userAgent
+    if (options.referer) payload.referer = options.referer
+    if (options.cookie) payload.cookie = options.cookie
+    const response = await invoke<NativeResponse>("qishui_http_request", payload)
+    const data = parseBody(response?.body ?? "")
+    if (!response || response.status < 200 || response.status >= 300) {
+        const message =
+            typeof data.message === "string"
+                ? data.message
+                : typeof data.msg === "string"
+                  ? data.msg
+                  : `汽水音乐请求失败 HTTP ${response?.status ?? 0}`
+        throw new Error(message)
+    }
+    return {
+        status: response.status,
+        data,
+        cookies: Array.isArray(response.cookies) ? response.cookies : [],
+    }
+}
+
+function lunaPost(path: string, payload: JsonRecord, cookie = ""): Promise<{ status: number; data: JsonRecord; cookies: string[] }> {
+    return nativeRequest(`${LUNA_API}${path}`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+        headers: { Accept: "application/json, text/plain, */*", "Content-Type": "application/json; charset=utf-8" },
+        userAgent: UA_APP,
+        cookie,
+    })
+}
+
+function lunaGet(path: string, query: Record<string, QueryValue>, cookie = ""): Promise<{ status: number; data: JsonRecord; cookies: string[] }> {
+    return nativeRequest(`${LUNA_API}${path}`, {
+        method: "GET",
+        query,
+        headers: { Accept: "application/json, text/plain, */*" },
+        userAgent: UA_WEB,
+        cookie,
+    })
+}
+
+function pcGet(path: string, query: Record<string, QueryValue>, cookie = ""): Promise<{ status: number; data: JsonRecord; cookies: string[] }> {
+    return nativeRequest(`${PC_API}${path}`, {
+        method: "GET",
+        query,
+        headers: { Accept: "application/json, text/plain, */*" },
+        userAgent: UA_PC,
+        cookie,
+    })
+}
+
+function pcPost(path: string, query: Record<string, QueryValue>, payload: JsonRecord, cookie = ""): Promise<{ status: number; data: JsonRecord; cookies: string[] }> {
+    return nativeRequest(`${PC_API}${path}`, {
+        method: "POST",
+        query,
+        body: JSON.stringify(payload),
+        headers: { Accept: "application/json, text/plain, */*", "Content-Type": "application/json; charset=utf-8" },
+        userAgent: UA_PC,
+        cookie,
+    })
+}
+
+function webGet(path: string, query: Record<string, QueryValue>, cookie = ""): Promise<{ status: number; data: JsonRecord; cookies: string[] }> {
+    return nativeRequest(`${PC_API}${path}`, {
+        method: "GET",
+        query,
+        headers: { Accept: "application/json, text/plain, */*" },
+        userAgent: UA_WEB,
+        cookie,
+    })
+}
+
+function webPostForm(path: string, query: Record<string, QueryValue>, form: Record<string, string>, cookie = ""): Promise<{ status: number; data: JsonRecord; cookies: string[] }> {
+    return nativeRequest(`${PC_API}${path}`, {
+        method: "POST",
+        query,
+        body: new URLSearchParams(form).toString(),
+        headers: {
+            Accept: "application/json, text/plain, */*",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+        userAgent: UA_WEB,
+        cookie,
+    })
+}
+
+type RawPlaylist = JsonRecord
+type RawTrack = JsonRecord
+type RawResource = JsonRecord
 
 function unwrapTrack(item: RawResource): RawTrack | null {
     const entity = asRecord(item.entity)
@@ -122,113 +234,316 @@ function resourcesToTracks(items: unknown[]): RawTrack[] {
         .filter((track): track is RawTrack => track !== null)
 }
 
-async function builtinRecommendPlaylists(count = 12): Promise<{ playlists: RawPlaylist[] }> {
-    const body = await nativeJsonRequest(`${LUNA_API}/luna/discover/mix`, {
-        method: "POST",
-        body: { count },
-        userAgent: UA_APP,
-    })
-    const playlists: RawPlaylist[] = []
-    for (const block of asArray(body.inner_block)) {
-        const resources = asArray(asRecord(block).resources)
-        for (const resource of resources) {
-            const entity = asRecord(asRecord(resource).entity)
-            const playlist = entity.playlist
-            if (playlist && typeof playlist === "object") {
-                playlists.push(playlist as RawPlaylist)
-            }
-        }
-    }
-    return { playlists }
+function unwrapPlaylist(item: unknown): RawPlaylist | null {
+    const record = asRecord(item)
+    const entity = asRecord(record.entity)
+    const playlist = entity.playlist ?? record.playlist ?? (record.id ? record : null)
+    return playlist && typeof playlist === "object" ? (playlist as RawPlaylist) : null
 }
 
-async function builtinPlaylistDetail(id: string): Promise<{
-    playlist: RawPlaylist | null
-    tracks: RawTrack[]
-}> {
-    const body = await nativeJsonRequest(`${LUNA_API}/luna/playlist/detail`, {
-        method: "POST",
-        body: { playlist_id: id, count: 50 },
-        userAgent: UA_APP,
-    })
+function normalizeDiscoverMix(params: JsonRecord = {}): JsonRecord {
+    const payload: JsonRecord = {}
+    if (params.block_type) payload.block_type = String(params.block_type)
+    if (params.sub_channel_id !== undefined) payload.sub_channel_id = Number(params.sub_channel_id) || 0
+    if (params.cursor) payload.cursor = String(params.cursor)
+    if (params.count !== undefined) payload.count = Math.min(Math.max(Number(params.count) || 10, 1), 50)
+    if (params.session_id) payload.session_id = String(params.session_id)
+    if (params.ab_param) payload.ab_param = String(params.ab_param)
+    return payload
+}
+
+function extractPlaylistsFromData(data: JsonRecord): RawPlaylist[] {
+    const playlists: RawPlaylist[] = []
+    for (const block of asArray(data.inner_block)) {
+        for (const resource of asArray(asRecord(block).resources)) {
+            const playlist = unwrapPlaylist(resource)
+            if (playlist && playlist.id) playlists.push(playlist)
+        }
+    }
+    return playlists
+}
+
+async function discover(params: JsonRecord = {}): Promise<JsonRecord> {
+    const payload: JsonRecord = {}
+    if (params.first_request !== undefined) payload.first_request = Boolean(params.first_request)
+    if (params.ab_param) payload.ab_param = params.ab_param
+    return (await lunaPost("/luna/discover", payload)).data
+}
+
+async function discoverMix(params: JsonRecord = {}): Promise<JsonRecord> {
+    return (await lunaPost("/luna/discover/mix", normalizeDiscoverMix(params))).data
+}
+
+async function recommendPlaylists(params: JsonRecord = {}): Promise<JsonRecord> {
+    const data = await discoverMix({ ...params, count: params.count ?? 12 })
+    return {
+        playlists: extractPlaylistsFromData(data),
+        has_more: Boolean(data.has_more),
+        next_cursor: data.next_cursor ?? "",
+        session_id: data.session_id ?? "",
+        upstream: data,
+    }
+}
+
+async function playlistDetail(id: string, count = 50): Promise<{ playlist: RawPlaylist | null; tracks: RawTrack[] }> {
+    const body = (await lunaPost("/luna/playlist/detail", { playlist_id: id, count })).data
     return {
         playlist: body.playlist && typeof body.playlist === "object" ? (body.playlist as RawPlaylist) : null,
         tracks: resourcesToTracks(asArray(body.media_resources)),
     }
 }
 
-async function builtinSearch(keyword: string): Promise<{
-    tracks: RawTrack[]
-    playlists: RawPlaylist[]
-}> {
-    const deviceId = storedDeviceId(DEVICE_KEY, 16)
-    const installId = storedDeviceId(INSTALL_KEY, 16)
-    const body = await nativeJsonRequest(`${PC_API}/luna/pc/search/mixed`, {
-        method: "GET",
-        userAgent: UA_PC,
-        query: {
-            aid: "386088",
-            app_name: "luna_pc",
-            region: "cn",
-            geo_region: "cn",
-            os_region: "cn",
-            sim_region: "",
-            device_id: deviceId,
-            cdid: "",
-            iid: installId,
-            version_name: "3.0.0",
-            version_code: "30000000",
-            channel: "official",
-            build_mode: "master",
-            network_carrier: "",
-            ac: "wifi",
-            tz_name: "Asia/Shanghai",
-            resolution: "",
-            device_platform: "windows",
-            device_type: "Windows",
-            os_version: "Windows 11",
-            fp: deviceId,
-            q: keyword,
-            cursor: 0,
-            search_id: "",
-            search_method: "input",
-            debug_params: "",
-            from_search_id: "",
-            search_scene: "",
-        },
-    })
+async function playlistFeedMedia(params: JsonRecord = {}): Promise<JsonRecord> {
+    const data = (await lunaPost("/luna/feed/playlist-media", {
+        playlist_id: String(params.playlist_id ?? params.id ?? ""),
+        playlist_type: Number(params.playlist_type ?? 0) || 0,
+        count: Math.min(Math.max(Number(params.count) || 10, 1), 50),
+        cursor: params.cursor ? String(params.cursor) : "",
+        feed_session_id: params.feed_session_id ?? "",
+        server_session_id: params.server_session_id ?? "",
+        played_media: Array.isArray(params.played_media) ? params.played_media : [],
+        feed_extra: asRecord(params.feed_extra),
+    }, getStoredQishuiCookie())).data
+    return {
+        items: asArray(data.items).map((item) => {
+            const record = asRecord(item)
+            return { ...record, track: unwrapTrack(record) }
+        }).filter((item) => item.track),
+        has_more: Boolean(data.has_more),
+        feed_session_id: data.feed_session_id ?? "",
+        server_session_id: data.server_session_id ?? "",
+        upstream: data,
+    }
+}
+
+async function playlistRelatedMedia(params: JsonRecord = {}): Promise<JsonRecord> {
+    return (await lunaPost("/luna/playlist/related_media", {
+        playlist_id: String(params.playlist_id ?? params.id ?? ""),
+        playlist_type: Number(params.playlist_type ?? 0) || 0,
+        req_count: Math.min(Math.max(Number(params.req_count ?? params.count) || 10, 1), 50),
+        first_req_time: Number(params.first_req_time) || Math.floor(Date.now() / 1000),
+        played_media: Array.isArray(params.played_media) ? params.played_media : [],
+        feed_extra: asRecord(params.feed_extra),
+        limited_free_scene: params.limited_free_scene ?? "",
+        selected_boost: params.selected_boost ?? "",
+    }, getStoredQishuiCookie())).data
+}
+
+async function radioList(): Promise<JsonRecord> {
+    const data = await discover()
+    const radios: JsonRecord[] = []
+    for (const block of asArray(data.blocks)) {
+        if (asRecord(block).type !== "discover_feed_radio") continue
+        for (const inner of asArray(asRecord(block).inner_block)) {
+            for (const resource of asArray(asRecord(inner).resources)) {
+                const radio = asRecord(asRecord(resource).entity).radio
+                if (radio && typeof radio === "object") radios.push(radio as JsonRecord)
+            }
+        }
+    }
+    return { radios, upstream: data }
+}
+
+async function radioTracks(params: JsonRecord = {}): Promise<JsonRecord> {
+    const data = (await lunaPost("/luna/feed/radio/tracks", {
+        radio_id: String(params.radio_id ?? params.id ?? ""),
+        count: Math.min(Math.max(Number(params.count) || 10, 1), 50),
+        cursor: params.cursor ? String(params.cursor) : "",
+    })).data
+    return {
+        items: asArray(data.items).map((item) => {
+            const record = asRecord(item)
+            return { ...record, track: unwrapTrack(record) }
+        }).filter((item) => item.track),
+        has_more: Boolean(data.has_more),
+        upstream: data,
+    }
+}
+
+async function feedMode(): Promise<JsonRecord> {
+    return (await lunaPost("/luna/feed/mode", {})).data
+}
+
+async function feedModeGuidance(): Promise<JsonRecord> {
+    return (await lunaPost("/luna/feed/mode/guidance", {})).data
+}
+
+async function dailyMix(params: JsonRecord = {}): Promise<JsonRecord> {
+    const body = asRecord(params.body)
+    const data = (await lunaPost("/luna/feed/song-tab", body)).data
+    return { supported_without_app_context: data.status_code !== 1000006, upstream: data }
+}
+
+async function feedListenVideo(params: JsonRecord = {}): Promise<JsonRecord> {
+    const data = (await lunaPost("/luna/feed/listen-video", {
+        count: Math.min(Math.max(Number(params.count) || 10, 1), 50),
+        cursor: params.cursor ? String(params.cursor) : "",
+        played_media: Array.isArray(params.played_media) ? params.played_media : [],
+        feed_extra: asRecord(params.feed_extra),
+    }, getStoredQishuiCookie())).data
+    return {
+        items: asArray(data.items).map((item) => {
+            const record = asRecord(item)
+            return { ...record, track: unwrapTrack(record) }
+        }).filter((item) => item.track),
+        has_more: Boolean(data.has_more),
+        upstream: data,
+    }
+}
+
+function pcSearchQuery(keyword: string, params: JsonRecord = {}): Record<string, QueryValue> {
+    const deviceId = String(params.device_id ?? storedId(DEVICE_KEY, 16))
+    return {
+        aid: "386088",
+        app_name: "luna_pc",
+        region: "cn",
+        geo_region: "cn",
+        os_region: "cn",
+        sim_region: "",
+        device_id: deviceId,
+        cdid: "",
+        iid: String(params.iid ?? storedId(INSTALL_KEY, 16)),
+        version_name: "3.0.0",
+        version_code: "30000000",
+        channel: "official",
+        build_mode: "master",
+        network_carrier: "",
+        ac: "wifi",
+        tz_name: "Asia/Shanghai",
+        resolution: "",
+        device_platform: "windows",
+        device_type: "Windows",
+        os_version: "Windows 11",
+        fp: String(params.fp ?? deviceId),
+        q: keyword,
+        cursor: Number(params.cursor ?? params.offset ?? 0) || 0,
+        search_id: String(params.search_id ?? ""),
+        search_method: String(params.search_method ?? "input"),
+        debug_params: "",
+        from_search_id: String(params.from_search_id ?? ""),
+        search_scene: String(params.search_scene ?? ""),
+    }
+}
+
+function extractSearch(body: JsonRecord): { tracks: RawTrack[]; playlists: RawPlaylist[]; videos: JsonRecord[] } {
     const tracks: RawTrack[] = []
     const playlists: RawPlaylist[] = []
+    const videos: JsonRecord[] = []
     for (const group of asArray(body.result_groups)) {
         for (const item of asArray(asRecord(group).data)) {
-            const resource = asRecord(item)
-            const entity = asRecord(resource.entity)
-            const track = unwrapTrack(resource)
+            const record = asRecord(item)
+            const entity = asRecord(record.entity)
+            const track = unwrapTrack(record)
             if (track) {
                 tracks.push(track)
                 continue
             }
-            if (entity.playlist && typeof entity.playlist === "object") {
-                playlists.push(entity.playlist as RawPlaylist)
+            const playlist = unwrapPlaylist(record)
+            if (playlist) {
+                playlists.push(playlist)
+                continue
             }
+            const video = entity.video ?? entity.ugc_video ?? record.video ?? record.ugc_video
+            if (video && typeof video === "object") videos.push(video as JsonRecord)
         }
     }
-    return { tracks, playlists }
+    return { tracks, playlists, videos }
 }
 
-async function builtinTrackPlayInfo(trackId: string): Promise<{
-    audio_url: string
-    lyric: string
-}> {
-    const body = await nativeJsonRequest(`${LUNA_API}/luna/h5/seo_track`, {
-        method: "GET",
-        query: { track_id: trackId, device_platform: "web" },
-        userAgent: UA_WEB,
+async function searchTrack(keyword: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    return (await pcGet("/luna/pc/search/track", pcSearchQuery(keyword, params), getStoredQishuiCookie())).data
+}
+
+async function searchMixed(keyword: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    const body = (await pcGet("/luna/pc/search/mixed", pcSearchQuery(keyword, params), getStoredQishuiCookie())).data
+    return { ...extractSearch(body), source_strategy: "pc_search_mixed", upstream: body }
+}
+
+async function searchPlaylists(keyword: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    const body = (await pcGet("/luna/pc/search/playlist", pcSearchQuery(keyword, params), getStoredQishuiCookie())).data
+    return { playlists: extractSearch(body).playlists, source_strategy: "pc_search_playlist", upstream: body }
+}
+
+async function trackDetail(trackId: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    return (await pcGet("/luna/pc/track_v2", {
+        track_id: trackId,
+        media_type: String(params.media_type ?? "track"),
+        queue_type: String(params.queue_type ?? ""),
+    }, getStoredQishuiCookie())).data
+}
+
+async function videoDetail(videoId: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    const cookie = getStoredQishuiCookie()
+    if (!cookie) throw new Error("Cookie 或 sessionid 不能为空")
+    const body = (await pcPost("/luna/pc/video_v2", { aid: String(params.aid ?? PASSPORT_FIXED.aid) }, {
+        video_id: videoId,
+        type: String(params.type ?? "ugc_video"),
+        scene_name: String(params.scene_name ?? "library"),
+        queue_type: String(params.queue_type ?? "favorite_track_playlist"),
+    }, cookie)).data
+    const video = body.video ?? body.ugc_video ?? body
+    return { video: video && typeof video === "object" ? video : null, upstream: body }
+}
+
+async function mediaPlayer(params: JsonRecord = {}): Promise<JsonRecord> {
+    const payload: JsonRecord = {
+        media_id: String(params.media_id ?? params.track_id ?? params.id ?? ""),
+        media_type: String(params.media_type ?? "track"),
+        queue_type: String(params.queue_type ?? ""),
+        enable_refresh_api: Boolean(params.enable_refresh_api),
+        enable_dash: params.enable_dash !== false,
+    }
+    if (!payload.media_id) throw new Error("media_id 或 track_id 不能为空")
+    const body = (await lunaPost("/luna/media-player", payload)).data
+    return { request: { media_id: payload.media_id, media_type: payload.media_type }, upstream: body }
+}
+
+async function comment(params: JsonRecord = {}): Promise<JsonRecord> {
+    const groupId = String(params.group_id ?? params.track_id ?? params.id ?? "")
+    if (!groupId) throw new Error("group_id、track_id 或 id 不能为空")
+    const body = (await lunaGet("/luna/comments", {
+        group_id: groupId,
+        cursor: params.cursor ? String(params.cursor) : "",
+        count: Math.min(Math.max(Number(params.count ?? params.page_size) || 20, 1), 50),
+        group_type: String(params.group_type ?? "track"),
+        image_strategy: String(params.image_strategy ?? "tplv-luna-shrink:200:200"),
+        sort_type: String(params.sort_type ?? "hot"),
+    })).data
+    const rawComments = asArray(body.comments ?? body.data ?? body.comment_list).map((item) => {
+        const record = asRecord(item)
+        const user = asRecord(record.user ?? record.user_info ?? record.author)
+        return {
+            id: String(record.comment_id ?? record.id ?? ""),
+            group_id: groupId,
+            user_name: String(user.nickname ?? record.user_name ?? ""),
+            content: String(record.content ?? record.text ?? ""),
+            like_count: Number(record.like_count ?? record.digg_count ?? 0) || 0,
+            reply_count: Number(record.reply_count ?? 0) || 0,
+            raw: record,
+        }
     })
-    const lyricRecord = asRecord(body.lyric)
-    const lyric = typeof lyricRecord.content === "string" ? lyricRecord.content : ""
-    let videoModel = asRecord(body.video_model)
-    const player = asRecord(body.track_player)
+    return {
+        comments: rawComments,
+        total: Number(body.total ?? body.total_count ?? rawComments.length) || rawComments.length,
+        cursor: body.cursor ?? body.next_cursor ?? "",
+        has_more: Boolean(body.has_more),
+        upstream: body,
+    }
+}
+
+async function h5SeoTrack(trackId: string): Promise<JsonRecord> {
+    return (await lunaGet("/luna/h5/seo_track", {
+        track_id: trackId,
+        device_platform: "web",
+    })).data
+}
+
+async function songDetail(trackId: string): Promise<JsonRecord> {
+    const data = await h5SeoTrack(trackId)
+    const track = asRecord(asRecord(data.seo_track).track)
+    const lyricContent = typeof asRecord(data.lyric).content === "string" ? asRecord(data.lyric).content : ""
+    let videoModel = asRecord(data.video_model)
+    const player = asRecord(data.track_player)
     if (typeof player.video_model === "string") {
         try {
             videoModel = asRecord(JSON.parse(player.video_model))
@@ -236,34 +551,271 @@ async function builtinTrackPlayInfo(trackId: string): Promise<{
             videoModel = {}
         }
     }
-    const videoList = asArray(videoModel.video_list)
-    const first = asRecord(videoList[0])
-    const url =
+    const first = asRecord(asArray(videoModel.video_list)[0])
+    const audioUrl =
         (typeof first.main_url === "string" && first.main_url) ||
         (typeof first.backup_url === "string" && first.backup_url) ||
         ""
-    return { audio_url: url, lyric }
+    const artists = asArray(track.artists).map((artist) => {
+        const record = asRecord(artist)
+        return { id: String(record.id ?? ""), name: String(record.name ?? "") }
+    })
+    const album = asRecord(track.album)
+    return {
+        track_id: String(trackId || track.id || ""),
+        name: String(track.name ?? ""),
+        artists,
+        album: track.album ? { id: String(album.id ?? ""), name: String(album.name ?? "") } : null,
+        cover_url: String(asRecord(album.url_cover).uri ?? track.cover_url ?? ""),
+        audio_url: audioUrl,
+        duration: Number(track.duration ?? 0) || 0,
+        vid: String(track.vid ?? ""),
+        lyric: lyricContent,
+        raw: data,
+    }
+}
+
+async function lyric(trackId: string): Promise<JsonRecord> {
+    const song = await songDetail(trackId)
+    return { lrc: song.lyric ?? "", lines: [], raw: song.raw ?? {} }
+}
+
+async function audioInfo(trackId: string): Promise<JsonRecord> {
+    const song = await songDetail(trackId)
+    return {
+        track_id: song.track_id,
+        name: song.name,
+        artists: song.artists,
+        album: song.album,
+        audio_url: song.audio_url,
+        has_audio_url: Boolean(song.audio_url),
+        spade_a: "",
+        has_spade_a: false,
+        play_auth: null,
+    }
+}
+
+async function downloadUrl(trackId: string): Promise<JsonRecord> {
+    const info = await audioInfo(trackId)
+    if (!info.audio_url) throw new Error("未解析到音频下载地址")
+    return info
+}
+
+const authQrcodeCookies = new Map<string, string>()
+
+function extractSessionId(cookies: string[], data: JsonRecord, body: JsonRecord): string {
+    for (const cookie of cookies) {
+        const match = /(?:^|[;,]\s*)sessionid=([^;,\s]+)/i.exec(cookie)
+        if (match?.[1]) return match[1]
+    }
+    const auth = asRecord(data.auth ?? body.auth)
+    if (typeof auth.sessionid === "string" && auth.sessionid) return auth.sessionid
+    if (typeof data.sessionid === "string" && data.sessionid) return data.sessionid
+    return ""
+}
+
+async function authQrcode(): Promise<JsonRecord> {
+    const response = await webGet("/passport/web/get_qrcode/", {
+        passport_jssdk_version: PASSPORT_FIXED.passport_jssdk_version,
+        passport_jssdk_type: PASSPORT_FIXED.passport_jssdk_type,
+        is_from_ttaccountsdk: PASSPORT_FIXED.is_from_ttaccountsdk,
+        aid: PASSPORT_FIXED.aid,
+        next: PASSPORT_FIXED.next,
+        need_logo: PASSPORT_FIXED.need_logo,
+        need_short_url: PASSPORT_FIXED.need_short_url,
+        is_new_login: PASSPORT_FIXED.is_new_login,
+    })
+    const data = asRecord(response.data.data ?? response.data)
+    const token = String(data.token ?? "")
+    if (token && response.cookies.length) {
+        authQrcodeCookies.set(token, response.cookies.join("; "))
+    }
+    const copywriting = String(data.copywriting ?? "")
+    return {
+        ...response.data,
+        token,
+        qrcode: String(data.qrcode ?? ""),
+        qrcode_index_url: String(data.qrcode_index_url ?? ""),
+        expire_time: Number(data.expire_time ?? 0) || 0,
+        web_name: String(data.web_name ?? ""),
+        copywriting,
+        scan_app: copywriting.includes("抖音") ? "douyin" : "",
+    }
+}
+
+async function authQrcodeStatus(token: string): Promise<JsonRecord> {
+    const response = await webPostForm("/passport/web/check_qrconnect/", {
+        need_logo: PASSPORT_FIXED.need_logo,
+        need_short_url: PASSPORT_FIXED.need_short_url,
+        is_frontier: PASSPORT_FIXED.is_frontier,
+        token,
+        is_new_login: PASSPORT_FIXED.is_new_login,
+        next: PASSPORT_FIXED.next,
+    }, {
+        passport_jssdk_version: PASSPORT_FIXED.passport_jssdk_version,
+        passport_jssdk_type: PASSPORT_FIXED.passport_jssdk_type,
+        is_from_ttaccountsdk: PASSPORT_FIXED.is_from_ttaccountsdk,
+        aid: PASSPORT_FIXED.aid,
+        iid: PASSPORT_FIXED.iid,
+    }, authQrcodeCookies.get(token) ?? "")
+    const data = asRecord(response.data.data ?? response.data)
+    const sessionid = extractSessionId(response.cookies, data, response.data)
+    if (sessionid) {
+        const cookie = `sessionid=${sessionid}`
+        setStoredQishuiCookie(cookie)
+    }
+    return {
+        ...response.data,
+        status: String(data.status ?? response.data.status ?? ""),
+        error_code: Number(data.error_code ?? 0) || 0,
+        scan_app_id: Number(data.scan_app_id ?? 0) || 0,
+        auth: { aid: PASSPORT_FIXED.aid, sessionid },
+    }
+}
+
+function normalizeProfile(data: JsonRecord): JsonRecord {
+    const info = asRecord(data.my_info ?? data.user ?? data)
+    return {
+        id: String(info.id ?? ""),
+        nickname: String(info.nickname ?? info.name ?? ""),
+        douyin_id: String(info.douyin_id ?? ""),
+        is_vip: Boolean(info.is_vip),
+        vip_stage: String(info.vip_stage ?? ""),
+        avatar_url: String(
+            info.avatar_url ??
+                asArray(asRecord(info.avatar).url_list)[0] ??
+                "",
+        ),
+    }
+}
+
+async function authMe(): Promise<JsonRecord> {
+    const cookie = getStoredQishuiCookie()
+    if (!cookie) throw new Error("Cookie 或 sessionid 不能为空")
+    const body = (await pcGet("/luna/pc/me", { aid: PASSPORT_FIXED.aid }, cookie)).data
+    return { profile: normalizeProfile(body), upstream: body }
+}
+
+async function mePlaylists(): Promise<JsonRecord> {
+    const cookie = getStoredQishuiCookie()
+    if (!cookie) throw new Error("Cookie 或 sessionid 不能为空")
+    const body = (await pcGet("/luna/pc/me/playlist", {
+        aid: PASSPORT_FIXED.aid,
+        iid: PASSPORT_FIXED.iid,
+        version_code: PASSPORT_FIXED.version_code,
+    }, cookie)).data
+    return {
+        playlists: asArray(body.playlists).map((item) => unwrapPlaylist(item)).filter((item): item is RawPlaylist => item !== null),
+        total_num: Number(body.total_num ?? 0) || 0,
+        upstream: body,
+    }
+}
+
+async function meCollectionMixed(): Promise<JsonRecord> {
+    const cookie = getStoredQishuiCookie()
+    if (!cookie) throw new Error("Cookie 或 sessionid 不能为空")
+    const body = (await pcGet("/luna/pc/me/collection/mixed", { aid: PASSPORT_FIXED.aid }, cookie)).data
+    return {
+        mixed_collections: asArray(body.mixed_collections).map((item) => {
+            const record = asRecord(item)
+            return {
+                item_type: String(record.item_type ?? ""),
+                playlist: unwrapPlaylist(record.playlist),
+                track: unwrapTrack(record),
+                raw: record,
+            }
+        }),
+        total_num: Number(body.total_num ?? 0) || 0,
+        upstream: body,
+    }
+}
+
+function shareResolve(input: string): JsonRecord {
+    const trackId = /[?&]track_id=(\d+)/.exec(input)?.[1] ?? /(?:track|song)\/(\d+)/.exec(input)?.[1] ?? (/^\d{6,}$/.test(input.trim()) ? input.trim() : "")
+    const playlistId = /[?&]playlist_id=(\d+)/.exec(input)?.[1] ?? /(?:playlist|list)\/(\d+)/.exec(input)?.[1] ?? ""
+    const videoId = /[?&](?:ugc_video_id|video_id)=(\d+)/.exec(input)?.[1] ?? /(?:video|ugc_video)\/(\d+)/.exec(input)?.[1] ?? ""
+    const resourceTypes: string[] = []
+    if (trackId) resourceTypes.push("track")
+    if (playlistId) resourceTypes.push("playlist")
+    if (videoId) resourceTypes.push("video")
+    return {
+        input,
+        ids: { track_id: trackId, video_id: videoId, playlist_id: playlistId },
+        resource_types: resourceTypes,
+        primary_type: resourceTypes.length > 1 ? "ambiguous" : resourceTypes[0] ?? "",
+    }
+}
+
+// 兼容 client.ts 现有入口
+async function builtinRecommendPlaylists(count = 12): Promise<{ playlists: RawPlaylist[] }> {
+    return { playlists: extractPlaylistsFromData(await discoverMix({ count })) }
+}
+
+async function builtinPlaylistDetail(id: string): Promise<{ playlist: RawPlaylist | null; tracks: RawTrack[] }> {
+    return playlistDetail(id, 50)
+}
+
+async function builtinSearch(keyword: string): Promise<{ tracks: RawTrack[]; playlists: RawPlaylist[] }> {
+    const result = await searchMixed(keyword)
+    return {
+        tracks: asArray(result.tracks) as RawTrack[],
+        playlists: asArray(result.playlists) as RawPlaylist[],
+    }
 }
 
 async function builtinAudioUrl(trackId: string): Promise<string> {
-    const info = await builtinTrackPlayInfo(trackId)
-    if (!info.audio_url) throw new Error("汽水音乐暂未返回可用播放地址")
-    return info.audio_url
+    const info = await audioInfo(trackId)
+    const url = typeof info.audio_url === "string" ? info.audio_url : ""
+    if (!url) throw new Error("汽水音乐暂未返回可用播放地址")
+    return url
 }
 
 async function builtinLyric(trackId: string): Promise<string> {
     try {
-        return (await builtinTrackPlayInfo(trackId)).lyric
+        const data = await lyric(trackId)
+        return typeof data.lrc === "string" ? data.lrc : ""
     } catch {
         return ""
     }
 }
 
 export {
+    audioInfo,
+    authMe,
+    authQrcode,
+    authQrcodeStatus,
     builtinAudioUrl,
     builtinLyric,
     builtinPlaylistDetail,
     builtinRecommendPlaylists,
     builtinSearch,
+    comment,
+    dailyMix,
+    discover,
+    discoverMix,
+    downloadUrl,
+    feedListenVideo,
+    feedMode,
+    feedModeGuidance,
+    getStoredQishuiCookie,
+    h5SeoTrack,
     isTauriRuntime as isBuiltinQishuiRuntime,
+    lyric,
+    mediaPlayer,
+    meCollectionMixed,
+    mePlaylists,
+    playlistDetail,
+    playlistFeedMedia,
+    playlistRelatedMedia,
+    radioList,
+    radioTracks,
+    recommendPlaylists,
+    searchMixed,
+    searchPlaylists,
+    searchTrack,
+    setStoredQishuiCookie,
+    shareResolve,
+    songDetail,
+    trackDetail,
+    videoDetail,
 }

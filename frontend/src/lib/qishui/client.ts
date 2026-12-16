@@ -7,9 +7,9 @@ import {
     builtinSearch,
     isBuiltinQishuiRuntime,
 } from "@/lib/qishui/builtin"
+import * as builtinAll from "@/lib/qishui/builtin"
 
 const BASE_KEY = "musicstorm-qishui-base-url"
-const QISHUI_COOKIE_STORAGE = ["musicstorm", "qishui", "cookie"].join("-")
 const DEFAULT_BASE = "https://api.miomoe.cn/qishui"
 
 export function getQishuiBaseUrl(): string {
@@ -44,12 +44,11 @@ function useBuiltinQishui(): boolean {
 }
 
 export function getQishuiCookie(): string {
-    if (typeof window === "undefined") return ""
-    try {
-        return window.localStorage.getItem(QISHUI_COOKIE_STORAGE) ?? ""
-    } catch {
-        return ""
-    }
+    return builtinAll.getStoredQishuiCookie()
+}
+
+export function setQishuiCookie(cookie: string): void {
+    builtinAll.setStoredQishuiCookie(cookie)
 }
 
 type Envelope = {
@@ -296,4 +295,227 @@ export {
     normalizeQishuiPlaylist,
     normalizeQishuiTrack,
     searchQishui,
+}
+
+type QishuiParams = Record<string, string | number | boolean | undefined>
+
+function pickParams(input: Record<string, unknown>): QishuiParams {
+    const output: QishuiParams = {}
+    for (const [key, value] of Object.entries(input)) {
+        if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+            output[key] = value
+        }
+    }
+    return output
+}
+
+async function builtinOrExternal<T>(
+    builtinCall: () => Promise<T>,
+    externalPath: string,
+    params: Record<string, string | number | boolean | undefined> = {},
+): Promise<T> {
+    if (useBuiltinQishui()) return builtinCall()
+    return qishuiRequest<T>(externalPath, params)
+}
+
+const qishuiDiscover = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.discover(params) as Promise<unknown>, "discover", pickParams(params))
+
+const qishuiDiscoverMix = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.discoverMix(params) as Promise<unknown>, "discover/mix", pickParams(params))
+
+const qishuiPlaylistFeedMedia = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.playlistFeedMedia(params) as Promise<unknown>, "playlist/feed/media", pickParams(params))
+
+const qishuiPlaylistRelatedMedia = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.playlistRelatedMedia(params) as Promise<unknown>, "playlist/related/media", pickParams(params))
+
+const qishuiRadioList = () =>
+    builtinOrExternal(() => builtinAll.radioList() as Promise<unknown>, "radio/list")
+
+const qishuiRadioTracks = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.radioTracks(params) as Promise<unknown>, "radio/tracks", pickParams(params))
+
+const qishuiFeedMode = () =>
+    builtinOrExternal(() => builtinAll.feedMode() as Promise<unknown>, "feed/mode")
+
+const qishuiFeedModeGuidance = () =>
+    builtinOrExternal(() => builtinAll.feedModeGuidance() as Promise<unknown>, "feed/mode/guidance")
+
+const qishuiDailyMix = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.dailyMix(params) as Promise<unknown>, "daily/mix", pickParams(params))
+
+const qishuiFeedListenVideo = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.feedListenVideo(params) as Promise<unknown>, "feed/listen/video", pickParams(params))
+
+const qishuiSearchTrack = (keyword: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.searchTrack(keyword, params) as Promise<unknown>, "search/track", { ...pickParams(params), keywords: keyword })
+
+const qishuiSearchMixed = (keyword: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.searchMixed(keyword, params) as Promise<unknown>, "search", { ...pickParams(params), keywords: keyword })
+
+const qishuiSearchPlaylists = (keyword: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.searchPlaylists(keyword, params) as Promise<unknown>, "search/playlist", { ...pickParams(params), keywords: keyword })
+
+const qishuiTrackDetail = (trackId: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.trackDetail(trackId, params) as Promise<unknown>, "track/detail", { ...pickParams(params), track_id: trackId })
+
+const qishuiVideoDetail = (videoId: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.videoDetail(videoId, params) as Promise<unknown>, "video/detail", { ...pickParams(params), video_id: videoId })
+
+const qishuiMediaPlayer = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.mediaPlayer(params) as Promise<unknown>, "media/player", pickParams(params))
+
+const qishuiComment = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.comment(params) as Promise<unknown>, "comment", pickParams(params))
+
+const qishuiSongDetail = (trackId: string) =>
+    builtinOrExternal(() => builtinAll.songDetail(trackId) as Promise<unknown>, "song/detail", { track_id: trackId })
+
+const qishuiLyric = (trackId: string) =>
+    builtinOrExternal(() => builtinAll.lyric(trackId) as Promise<unknown>, "lyric", { track_id: trackId })
+
+const qishuiAudioInfo = (trackId: string) =>
+    builtinOrExternal(() => builtinAll.audioInfo(trackId) as Promise<unknown>, "audio/info", { track_id: trackId })
+
+const qishuiDownloadUrl = (trackId: string) =>
+    builtinOrExternal(() => builtinAll.downloadUrl(trackId) as Promise<unknown>, "download/url", { track_id: trackId })
+
+const qishuiH5SeoTrack = (trackId: string) =>
+    builtinOrExternal(() => builtinAll.h5SeoTrack(trackId) as Promise<unknown>, "h5/seo/track", { track_id: trackId })
+
+const qishuiShareResolve = (url: string) =>
+    builtinAll.shareResolve(url)
+
+type QishuiQrSession = {
+    token: string
+    qrcode: string
+    qrcode_index_url: string
+    copywriting: string
+    scan_app: string
+    expire_time: number
+}
+
+async function qishuiAuthQrcode(): Promise<QishuiQrSession> {
+    if (useBuiltinQishui()) {
+        const data = (await builtinAll.authQrcode()) as Record<string, unknown>
+        return {
+            token: String(data.token ?? ""),
+            qrcode: String(data.qrcode ?? ""),
+            qrcode_index_url: String(data.qrcode_index_url ?? ""),
+            copywriting: String(data.copywriting ?? ""),
+            scan_app: String(data.scan_app ?? ""),
+            expire_time: Number(data.expire_time ?? 0) || 0,
+        }
+    }
+    const data = await qishuiRequest<Record<string, unknown>>("auth/qrcode", {})
+    return {
+        token: String(data.token ?? ""),
+        qrcode: String(data.qrcode ?? ""),
+        qrcode_index_url: String(data.qrcode_index_url ?? ""),
+        copywriting: String(data.copywriting ?? ""),
+        scan_app: String(data.scan_app ?? ""),
+        expire_time: Number(data.expire_time ?? 0) || 0,
+    }
+}
+
+async function qishuiAuthQrcodeStatus(token: string): Promise<{
+    status: string
+    error_code: number
+    scan_app_id: number
+    sessionid: string
+}> {
+    if (useBuiltinQishui()) {
+        const data = (await builtinAll.authQrcodeStatus(token)) as Record<string, unknown>
+        const auth = (data.auth ?? {}) as Record<string, unknown>
+        return {
+            status: String(data.status ?? ""),
+            error_code: Number(data.error_code ?? 0) || 0,
+            scan_app_id: Number(data.scan_app_id ?? 0) || 0,
+            sessionid: String(auth.sessionid ?? ""),
+        }
+    }
+    const data = await qishuiRequest<Record<string, unknown>>("auth/qrcode/status", { token })
+    const auth = (data.auth ?? {}) as Record<string, unknown>
+    return {
+        status: String(data.status ?? ""),
+        error_code: Number(data.error_code ?? 0) || 0,
+        scan_app_id: Number(data.scan_app_id ?? 0) || 0,
+        sessionid: String(auth.sessionid ?? ""),
+    }
+}
+
+async function qishuiAuthMe(): Promise<{
+    id: string
+    nickname: string
+    douyin_id: string
+    is_vip: boolean
+    vip_stage: string
+    avatar_url: string
+}> {
+    const data = (useBuiltinQishui()
+        ? await builtinAll.authMe()
+        : await qishuiRequest<Record<string, unknown>>("auth/me", {})) as Record<string, unknown>
+    const profile = ((data.profile ?? data) as Record<string, unknown>) ?? {}
+    return {
+        id: String(profile.id ?? ""),
+        nickname: String(profile.nickname ?? ""),
+        douyin_id: String(profile.douyin_id ?? ""),
+        is_vip: Boolean(profile.is_vip),
+        vip_stage: String(profile.vip_stage ?? ""),
+        avatar_url: String(profile.avatar_url ?? ""),
+    }
+}
+
+async function qishuiMePlaylists(): Promise<{ playlists: Playlist[]; total_num: number }> {
+    const data = (useBuiltinQishui()
+        ? await builtinAll.mePlaylists()
+        : await qishuiRequest<Record<string, unknown>>("me/playlists", {})) as Record<string, unknown>
+    return {
+        playlists: (Array.isArray(data.playlists) ? data.playlists : [])
+            .map((item) => normalizeQishuiPlaylist(item as QishuiPlaylistRaw))
+            .filter((item): item is Playlist => item !== null),
+        total_num: Number(data.total_num ?? 0) || 0,
+    }
+}
+
+async function qishuiMeCollectionMixed(): Promise<unknown> {
+    if (useBuiltinQishui()) return builtinAll.meCollectionMixed()
+    return qishuiRequest("me/collection/mixed", {})
+}
+
+function qishuiLogout(): void {
+    setQishuiCookie("")
+}
+
+export {
+    qishuiAudioInfo,
+    qishuiAuthMe,
+    qishuiAuthQrcode,
+    qishuiAuthQrcodeStatus,
+    qishuiComment,
+    qishuiDailyMix,
+    qishuiDiscover,
+    qishuiDiscoverMix,
+    qishuiDownloadUrl,
+    qishuiFeedListenVideo,
+    qishuiFeedMode,
+    qishuiFeedModeGuidance,
+    qishuiH5SeoTrack,
+    qishuiLogout,
+    qishuiLyric,
+    qishuiMediaPlayer,
+    qishuiMeCollectionMixed,
+    qishuiMePlaylists,
+    qishuiPlaylistFeedMedia,
+    qishuiPlaylistRelatedMedia,
+    qishuiRadioList,
+    qishuiRadioTracks,
+    qishuiSearchMixed,
+    qishuiSearchPlaylists,
+    qishuiSearchTrack,
+    qishuiShareResolve,
+    qishuiSongDetail,
+    qishuiTrackDetail,
+    qishuiVideoDetail,
 }

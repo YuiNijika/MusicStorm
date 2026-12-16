@@ -30,6 +30,7 @@ class MusicStormPlugin : KSMPlugin {
 
     private val idSequence = AtomicLong(1)
     private val neteaseJarSequence = AtomicLong(1)
+    private val qishuiJarSequence = AtomicLong(1)
     private var connectionId: String? = null
     private var miniPlayerVisible = false
     private var desktopLyricVisible = false
@@ -153,6 +154,7 @@ class MusicStormPlugin : KSMPlugin {
             "netease_http_post" -> neteaseHttpPost(context, payload)
             "netease_http_request" ->
                 neteaseHttpProxy(context, payload, generic = true)
+            "qishui_http_request" -> qishuiHttpProxy(context, payload)
             "ffmpeg_detect" -> ffmpegDetect(context)
             "ffmpeg_validate" -> ffmpegValidate(context, payload)
             "ffmpeg_set_path" -> ffmpegSetPath(context, payload)
@@ -1418,6 +1420,80 @@ class MusicStormPlugin : KSMPlugin {
             referer,
             cookie
         )
+    }
+
+    private fun qishuiHttpProxy(
+        context: KSMPluginContext,
+        payload: JSONObject
+    ): Any {
+        val url = payload.optString("url").trim()
+        val allowed =
+            url.startsWith("https://beta-luna.douyin.com/") ||
+                url.startsWith("https://api.qishui.com/") ||
+                url.startsWith("https://music.douyin.com/")
+        if (!allowed) {
+            throw KSMHostException("INVALID_ARGS", "不允许的汽水音乐请求域名。")
+        }
+        val method = payload.optString("method").trim().uppercase().ifEmpty { "GET" }
+        if (method != "GET" && method != "POST") {
+            throw KSMHostException("INVALID_ARGS", "不支持的请求方法。")
+        }
+        val host = context.hostServices ?: throw KSMHostException(
+            "NOT_SUPPORTED",
+            "The Android HTTP service is not configured."
+        )
+        val headers = mutableListOf<KSMHttpHeader>()
+        payload.optJSONObject("headers")?.let { map ->
+            val keys = map.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = map.optString(key)
+                val lower = key.lowercase()
+                if (lower != "user-agent" && lower != "referer" && lower != "cookie") {
+                    headers.add(KSMHttpHeader(key, value))
+                }
+            }
+        }
+        val userAgent = optionalString(payload, "userAgent")
+        val referer = optionalString(payload, "referer")
+        val cookie = optionalString(payload, "cookie")
+        val jarId = "$QISHUI_COOKIE_JAR:${qishuiJarSequence.incrementAndGet()}"
+        val response = host.httpRequest(
+            KSMHttpRequestSpec(
+                url = url,
+                method = method,
+                headers = headers,
+                body = if (method == "POST") payload.optString("body") else "",
+                jarId = jarId,
+                userAgent = userAgent,
+                referer = referer,
+                cookieHeader = cookie
+            ),
+            context.requestId
+        ) ?: throw KSMHostException("IO_ERROR", "汽水音乐请求失败。")
+        val responseBody = readHttpResponseText(
+            context,
+            response,
+            "汽水音乐响应文件无法读取。"
+        )
+        if (responseBody.toByteArray(Charsets.UTF_8).size > 8 * 1024 * 1024) {
+            throw KSMHostException("RESOURCE_LIMIT", "响应过大。")
+        }
+        val cookies = JSONArray()
+        try {
+            host.getCookies(jarId, url)?.forEach { item ->
+                if (item.name.isNotEmpty()) {
+                    cookies.put("${item.name}=${item.value}")
+                }
+            }
+            host.clearCookies(jarId, url)
+        } catch (_: Exception) {
+            // jar 不可用时忽略
+        }
+        return JSONObject()
+            .put("status", response.status)
+            .put("body", responseBody)
+            .put("cookies", cookies)
     }
 
     private fun neteaseHttpPost(
