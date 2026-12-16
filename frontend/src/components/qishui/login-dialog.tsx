@@ -84,17 +84,25 @@ function QishuiLoginDialog({
                             return
                         }
                         const status = result.status.toLowerCase()
+                        let nextDelay = 4000
                         if (result.error_code) {
-                            if (confirmed) {
+                            if (result.error_code === 7) {
+                                // 上游 passport 限流：降频退避，不把限流提示当成二维码失效
+                                nextDelay = 15000
+                                if (confirmed) {
+                                    confirmedTicks += 1
+                                    setMessage("手机已确认，正在等待登录结果…")
+                                } else {
+                                    setMessage("正在等待扫码结果，请稍候…")
+                                }
+                            } else if (confirmed) {
                                 confirmedTicks += 1
-                                if (confirmedTicks >= 8) {
+                                if (confirmedTicks >= 10) {
                                     stop = true
                                     setMessage("已确认登录，但登录态获取超时，请刷新二维码重试")
                                     return
                                 }
                                 setMessage("手机已确认，正在获取登录态…")
-                            } else if (result.error_code === 7) {
-                                setMessage("操作过于频繁，稍后自动重试…")
                             } else if (result.error_code === 2046) {
                                 confirmed = true
                                 setMessage("已确认登录，需要进行安全验证…")
@@ -112,12 +120,14 @@ function QishuiLoginDialog({
                             confirmed = true
                             setMessage("手机已确认，正在完成登录…")
                         }
+                        if (active && !stop) {
+                            timer = window.setTimeout(poll, nextDelay)
+                        }
                     } catch {
                         // 单次轮询失败继续等待下一次
                     }
-                    if (active && !stop) timer = window.setTimeout(poll, 3000)
                 }
-                timer = window.setTimeout(poll, 2000)
+                timer = window.setTimeout(poll, 4000)
             })
             .catch((reason: unknown) => {
                 if (!active) return

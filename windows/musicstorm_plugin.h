@@ -2714,8 +2714,27 @@ inline Json MusicStormPlugin::Dispatch(
                 host.ends_with(".hdslb.com") ||
                 host == "biliimg.com" ||
                 host.ends_with(".biliimg.com");
+            const bool qishui_image_host =
+                host == "douyinpic.com" ||
+                host.ends_with(".douyinpic.com") ||
+                host == "qishui.com" ||
+                host.ends_with(".qishui.com") ||
+                host == "byteimg.com" ||
+                host.ends_with(".byteimg.com") ||
+                host.ends_with(".bytedance.com");
             if (bilibili_image_host) {
                 request.referer = "https://www.bilibili.com/";
+            } else if (qishui_image_host) {
+                request.referer = "https://www.qishui.com/";
+                request.headers.push_back(
+                    KSMHttpHeader{"Origin", "https://www.qishui.com"}
+                );
+                request.headers.push_back(
+                    KSMHttpHeader{
+                        "Accept",
+                        "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+                    }
+                );
             }
         }
         const auto response = context.host_services->HttpRequest(

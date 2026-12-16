@@ -781,6 +781,14 @@ class MusicStormPlugin : KSMPlugin {
                 imageHost.endsWith(".hdslb.com") ||
                 imageHost == "biliimg.com" ||
                 imageHost.endsWith(".biliimg.com")
+        val qishuiImageHost =
+            imageHost == "douyinpic.com" ||
+                imageHost.endsWith(".douyinpic.com") ||
+                imageHost == "qishui.com" ||
+                imageHost.endsWith(".qishui.com") ||
+                imageHost == "byteimg.com" ||
+                imageHost.endsWith(".byteimg.com") ||
+                imageHost.endsWith(".bytedance.com")
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 20_000
@@ -788,6 +796,13 @@ class MusicStormPlugin : KSMPlugin {
             setRequestProperty("User-Agent", "MusicStorm/26")
             if (bilibiliImageHost) {
                 setRequestProperty("Referer", "https://www.bilibili.com/")
+            } else if (qishuiImageHost) {
+                setRequestProperty("Referer", "https://www.qishui.com/")
+                setRequestProperty("Origin", "https://www.qishui.com")
+                setRequestProperty(
+                    "Accept",
+                    "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"
+                )
             }
         }
         try {

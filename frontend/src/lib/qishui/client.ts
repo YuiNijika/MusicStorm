@@ -105,6 +105,7 @@ type QishuiCoverValue =
           url?: string
           uri?: string
           urls?: string[]
+          template_prefix?: string
           cover_url?: string
       }
 type QishuiAlbum = { id?: string; name?: string; cover_url?: string | QishuiCoverValue; url_cover?: QishuiCoverValue }
@@ -139,18 +140,38 @@ type QishuiPlaylistRaw = {
     raw?: QishuiPlaylistRaw
 }
 
+function coverTemplateSuffix(templatePrefix: unknown): string {
+    return typeof templatePrefix === "string" && templatePrefix.trim()
+        ? `~${templatePrefix.trim()}-image.image`
+        : ""
+}
+
+function ensureQishuiCoverSuffix(url: string): string {
+    if (!url || url.includes("~tplv-")) return url
+    if (url.startsWith("https://") && url.includes(".douyinpic.com/")) {
+        return `${url}~tplv-b829550vbb-image.image`
+    }
+    return url
+}
+
 function pickQishuiCover(value: QishuiCoverValue | undefined | null): string {
     if (!value) return ""
-    if (typeof value === "string") return value
+    if (typeof value === "string") return ensureQishuiCoverSuffix(value)
+    const suffix = coverTemplateSuffix(value.template_prefix)
     if (Array.isArray(value.urls) && value.urls.length > 0 && value.uri) {
-        return `${value.urls[0] ?? ""}${value.uri}`
+        const base = `${value.urls[0] ?? ""}${value.uri}`
+        return ensureQishuiCoverSuffix(base.includes("~tplv-") ? base : `${base}${suffix}`)
     }
-    return (
+    const direct =
         (typeof value.url === "string" && value.url) ||
         (typeof value.cover_url === "string" && value.cover_url) ||
-        (typeof value.uri === "string" && value.uri) ||
         ""
-    )
+    if (direct) return ensureQishuiCoverSuffix(direct.includes("~tplv-") ? direct : `${direct}${suffix}`)
+    if (typeof value.uri === "string" && value.uri) {
+        const base = `https://p3-luna.douyinpic.com/img/${value.uri}`
+        return ensureQishuiCoverSuffix(base.includes("~tplv-") ? base : `${base}${suffix}`)
+    }
+    return ""
 }
 
 function normalizeDuration(raw: QishuiTrackRaw): number {

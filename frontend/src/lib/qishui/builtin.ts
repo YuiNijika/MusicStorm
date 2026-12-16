@@ -648,6 +648,12 @@ async function authQrcode(): Promise<JsonRecord> {
     })
     const data = asRecord(response.data.data ?? response.data)
     const token = String(data.token ?? "")
+    if (!token) {
+        const message = String(
+            data.description ?? data.desc ?? response.data.message ?? "汽水音乐二维码获取失败",
+        )
+        throw new Error(message)
+    }
     if (token && response.cookies.length) {
         authQrcodeCookies.set(token, response.cookies.join("; "))
     }
