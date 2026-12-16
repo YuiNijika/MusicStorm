@@ -19,7 +19,7 @@
   "bundle": {
     "windowsInstaller": {
       "type": "inno",
-      "installDir": "{autopf}\\MusicStorm",
+      "installDir": "{autopf}\\Kasumi\\music-storm",
       "allowChangeInstallDir": true,
       "perMachine": true,
       "desktopShortcut": true,
