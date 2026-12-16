@@ -86,7 +86,16 @@
         "https://p8.music.126.net"
       ],
       "cspSources": [
-        "https://*.music.126.net"
+        "https://*.music.126.net",
+        "https://*.douyinpic.com",
+        "https://*.douyinvod.com",
+        "https://*.bytecdntp.com",
+        "https://*.bytecdn.cn",
+        "https://*.snssdk.com",
+        "https://*.qishui.com",
+        "https://*.douyin.com",
+        "https://*.bytedance.net",
+        "https://*.bytedance.org"
       ]
     },
     "shell": {
@@ -149,7 +158,16 @@
         "https://p8.music.126.net"
       ],
       "cspSources": [
-        "https://*.music.126.net"
+        "https://*.music.126.net",
+        "https://*.douyinpic.com",
+        "https://*.douyinvod.com",
+        "https://*.bytecdntp.com",
+        "https://*.bytecdn.cn",
+        "https://*.snssdk.com",
+        "https://*.qishui.com",
+        "https://*.douyin.com",
+        "https://*.bytedance.net",
+        "https://*.bytedance.org"
       ]
     },
     "webview": {

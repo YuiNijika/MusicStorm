@@ -1,6 +1,12 @@
-import { AudioLines, Music2 } from "lucide-react"
+import { Check, ChevronDown, Headphones, AudioLines, Music2 } from "lucide-react"
 
 import { useFrontendMode } from "@/components/app/frontend-mode-provider"
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
     FRONTEND_MODE_OPTIONS,
     type FrontendMode,
@@ -18,19 +24,25 @@ type ModeSwitchProps = {
 
 const MODE_ICONS = {
     netease: Music2,
+    qishui: Headphones,
     bilibili: AudioLines,
 } as const
 
-// 侧栏只有 244px，"网易云模式/B站模式" 会被挤断；分组本身已有 aria-label 说明是模式
-const SHORT_LABEL: Record<FrontendMode, string> = {
+// 菜单项与触发按钮统一显示 icon + text，窄栏触发按钮只保留 icon
+const MODE_LABELS: Record<FrontendMode, string> = {
     netease: "网易云",
-    bilibili: "B站",
+    qishui: "汽水音乐",
+    bilibili: "哔哩哔哩",
 }
 
-// 切换工作区会换掉整条侧栏与首页内容，切换后给一次明确反馈，避免用户以为只是换了个筛选
 const MODE_HINT: Record<FrontendMode, string> = {
     netease: "侧栏模块、首页推荐与搜索已切换为网易云",
-    bilibili: "侧栏模块、首页推荐与搜索已切换为 B站",
+    qishui: "侧栏模块、首页推荐与搜索已切换为汽水音乐",
+    bilibili: "侧栏模块、首页推荐与搜索已切换为哔哩哔哩",
+}
+
+function fallbackRoute(mode: FrontendMode): AppRoute {
+    return mode === "bilibili" ? "bilibili" : mode === "qishui" ? "qishui" : "home"
 }
 
 function ModeSwitch({
@@ -39,69 +51,68 @@ function ModeSwitch({
     className,
 }: ModeSwitchProps) {
     const { mode, layouts, setMode } = useFrontendMode()
+    const CurrentIcon = MODE_ICONS[mode]
+    const currentLabel =
+        FRONTEND_MODE_OPTIONS.find((item) => item.id === mode)?.label ?? ""
 
     function switchMode(next: FrontendMode) {
         if (next === mode) {
             return
         }
         const firstVisible = layouts[next].find((item) => item.visible)
-        const fallback = next === "bilibili" ? "bilibili" : "home"
         const nextLabel =
             FRONTEND_MODE_OPTIONS.find((item) => item.id === next)?.label ?? ""
         setMode(next)
         suppressNextRouteTransition()
-        onNavigate(firstVisible?.id ?? fallback)
+        onNavigate(firstVisible?.id ?? fallbackRoute(next))
         notifyInfo(`已切换到${nextLabel}`, { description: MODE_HINT[next] })
     }
 
-    if (variant === "icon") {
-        const next = mode === "netease" ? "bilibili" : "netease"
-        const current = FRONTEND_MODE_OPTIONS.find((item) => item.id === mode)
-        const nextLabel =
-            FRONTEND_MODE_OPTIONS.find((item) => item.id === next)?.label ??
-            ""
-        const Icon = MODE_ICONS[mode]
-        return (
-            <button
-                type="button"
-                title={`工作区：${current?.label ?? ""} · 点击切换到${nextLabel}`}
-                aria-label={`当前${current?.label ?? ""}，切换到${nextLabel}`}
-                data-mode={mode}
-                onClick={() => switchMode(next)}
-                className={cn("app-rail-tool app-mode-toggle", className)}
-            >
-                <Icon className="size-[18px]" strokeWidth={1.8} />
-                {/* 窄栏没有文字，用品牌色小圆点标出当前工作区 */}
-                <span className="app-mode-dot" aria-hidden="true" />
-            </button>
-        )
-    }
-
     return (
-        <div
-            role="group"
-            aria-label="前端模式"
-            title="切换网易云 / B站工作区：侧栏模块、首页推荐与搜索结果会一起切换"
-            className={cn("app-mode-switch", className)}
-        >
-            {FRONTEND_MODE_OPTIONS.map((item) => {
-                const Icon = MODE_ICONS[item.id]
-                const active = mode === item.id
-                return (
-                    <button
-                        key={item.id}
-                        type="button"
-                        aria-pressed={active}
-                        aria-label={item.label}
-                        title={item.description}
-                        onClick={() => switchMode(item.id)}
-                    >
-                        <Icon className="size-3.5" aria-hidden="true" />
-                        <span className="truncate">{SHORT_LABEL[item.id]}</span>
-                    </button>
-                )
-            })}
-        </div>
+        <DropdownMenu>
+            <DropdownMenuTrigger
+                title={`当前工作区：${currentLabel} · 点击选择模式`}
+                aria-label={`当前${currentLabel}，点击选择模式`}
+                data-mode={mode}
+                className={cn(
+                    variant === "icon"
+                        ? "app-rail-tool app-mode-toggle"
+                        : "app-mode-trigger",
+                    className,
+                )}
+            >
+                <CurrentIcon
+                    className={variant === "icon" ? "size-[18px]" : "size-4"}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                />
+                {variant === "full" ? (
+                    <>
+                        <span className="truncate">{MODE_LABELS[mode]}</span>
+                        <ChevronDown className="size-3.5 opacity-60" aria-hidden="true" />
+                    </>
+                ) : null}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align={variant === "icon" ? "end" : "start"} side="top" className="min-w-[168px] p-1">
+                {FRONTEND_MODE_OPTIONS.map((item) => {
+                    const Icon = MODE_ICONS[item.id]
+                    const active = mode === item.id
+                    return (
+                        <DropdownMenuItem
+                            key={item.id}
+                            onClick={() => switchMode(item.id)}
+                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2"
+                        >
+                            <Icon className="size-4 shrink-0" aria-hidden="true" />
+                            <span className="min-w-0 flex-1 truncate">{MODE_LABELS[item.id]}</span>
+                            {active ? (
+                                <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                            ) : null}
+                        </DropdownMenuItem>
+                    )
+                })}
+            </DropdownMenuContent>
+        </DropdownMenu>
     )
 }
 

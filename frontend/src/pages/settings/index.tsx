@@ -81,7 +81,7 @@ function SettingsPage({
         if (isWebMode() && item.id === "update") {
             return false
         }
-        return mode === "bilibili"
+        return mode === "bilibili" || mode === "qishui"
             ? item.id !== "source" && item.id !== "account"
             : true
     })

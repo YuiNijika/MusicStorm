@@ -65,6 +65,7 @@ import {
 import { Skeleton as FeedbackSkeleton } from "@/pages/feedback/skeleton"
 
 const SettingsPage = lazy(() => import("@/pages/settings").then(m => ({ default: m.SettingsPage })))
+const QishuiPage = lazy(() => import("@/pages/qishui").then(m => ({ default: m.QishuiPage })))
 const BilibiliPage = lazy(() => import("@/pages/bilibili").then(m => ({ default: m.BilibiliPage })))
 const BilibiliUpPage = lazy(() => import("@/pages/bilibili-up").then(m => ({ default: m.BilibiliUpPage })))
 const BilibiliCollectionPage = lazy(() => import("@/pages/bilibili-collection").then(m => ({ default: m.BilibiliCollectionPage })))
@@ -168,6 +169,13 @@ function AppRoutes({
         )
     }
 
+    if (route === "qishui" || (route === "home" && mode === "qishui")) {
+        return (
+            <Suspense fallback={<PlaylistGridSkeleton count={6} />}>
+                <QishuiPage />
+            </Suspense>
+        )
+    }
     if (route === "bilibili" || (route === "home" && mode === "bilibili")) {
         return (
             <Suspense fallback={<PlaylistGridSkeleton count={8} />}>
@@ -258,8 +266,9 @@ function App() {
         const hashRoute = isWebMode()
             ? webHashToRoute(window.location.hash)
             : "home"
-        return initialMode === "bilibili" && hashRoute === "home"
-            ? "bilibili"
+        return hashRoute === "home" &&
+            (initialMode === "bilibili" || initialMode === "qishui")
+            ? initialMode
             : hashRoute
     })
     const [titleBarStyle, setTitleBarStyle] = useState<TitleBarStyle>(() =>
@@ -400,6 +409,7 @@ function MiniPlayerSyncProvider() {
 const WEB_HASH_ROUTES: Record<string, AppRoute> = {
     player: "home",
     bilibili: "bilibili",
+    qishui: "qishui",
     discover: "discover",
     local: "local",
     library: "library",

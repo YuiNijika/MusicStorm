@@ -1,4 +1,4 @@
-export type MusicSource = "local" | "netease" | "bilibili"
+export type MusicSource = "local" | "netease" | "qishui" | "bilibili"
 
 /** 哔哩哔哩分 P：多 P 视频按 cid 逐段播放 */
 export type TrackPart = {

@@ -95,6 +95,7 @@ function barFill(day: string, tKey: string, hasToday: boolean): string {
 function sourceLabel(source: string): string {
     if (source === "local") return "本地"
     if (source === "netease") return "网易云"
+    if (source === "qishui") return "汽水音乐"
     if (source === "bilibili") return "哔哩哔哩"
     return source || "其他"
 }

@@ -1,6 +1,7 @@
 export type AppRoute =
     | "home"
     | "bilibili"
+    | "qishui"
     | "discover"
     | "local"
     | "library"

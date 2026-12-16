@@ -4,6 +4,7 @@ import {
     Compass,
     FolderOpen,
     Home,
+    Headphones,
     Library,
     LogIn,
     LogOut,
@@ -56,6 +57,7 @@ const ICONS: Record<AppRoute, LucideIcon> = {
     feedback: Settings2,
     home: Home,
     bilibili: AudioLines,
+    qishui: Headphones,
     discover: Compass,
     library: Library,
     radios: Podcast,
@@ -239,13 +241,13 @@ function CompactSidebar({
                             onLogout={logout}
                         />
                     </DropdownMenu>
-                ) : (
+                ) : mode === "bilibili" ? (
                     <BilibiliAccountMenu
                         variant="compact"
                         avatarPixels={28}
                         className="mt-1.5 size-8"
                     />
-                )}
+                ) : null}
             </div>
 
             {authOpen ? (
@@ -278,7 +280,13 @@ function ClassicSidebar({
     return (
         <aside className="app-rail app-rail--classic hidden md:flex">
             <div className="app-rail-section">
-                <span>{mode === "bilibili" ? "B站工作区" : "网易云工作区"}</span>
+                <span>
+                    {mode === "bilibili"
+                        ? "B站工作区"
+                        : mode === "qishui"
+                          ? "汽水音乐工作区"
+                          : "网易云工作区"}
+                </span>
                 <button
                     type="button"
                     className="app-rail-mini"
@@ -395,9 +403,9 @@ function ClassicSidebar({
                             onLogout={logout}
                         />
                     </DropdownMenu>
-                ) : (
+                ) : mode === "bilibili" ? (
                     <BilibiliAccountMenu variant="profile" />
-                )}
+                ) : null}
             </div>
 
             {authOpen ? (

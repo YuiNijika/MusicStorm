@@ -4,6 +4,7 @@ import {
     Compass,
     FolderOpen,
     Home,
+    Headphones,
     Library,
     Music2,
     Podcast,
@@ -33,6 +34,7 @@ import {
 const MODULE_ICONS: Record<WorkspaceModuleId, LucideIcon> = {
     home: Home,
     bilibili: AudioLines,
+    qishui: Headphones,
     discover: Compass,
     search: Search,
     local: FolderOpen,
@@ -43,6 +45,7 @@ const MODULE_ICONS: Record<WorkspaceModuleId, LucideIcon> = {
 
 const MODE_ICONS = {
     netease: Music2,
+    qishui: Headphones,
     bilibili: AudioLines,
 } as const
 
@@ -87,7 +90,11 @@ function LayoutTab() {
         resetLayout()
         notifySuccess("已恢复默认布局", {
             description:
-                mode === "bilibili" ? "B站模式" : "网易云模式",
+                mode === "bilibili"
+                    ? "B站模式"
+                    : mode === "qishui"
+                      ? "汽水音乐模式"
+                      : "网易云模式",
         })
     }
 
@@ -100,12 +107,12 @@ function LayoutTab() {
 
             <SettingsGroup
                 title="前端模式"
-                description="两套模式分别保存自己的组件布局"
+                description="三种模式分别保存自己的组件布局"
             >
                 <div
                     role="group"
                     aria-label="前端模式"
-                    className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+                    className="grid grid-cols-1 gap-2 sm:grid-cols-3"
                 >
                     {FRONTEND_MODE_OPTIONS.map((option) => {
                         const Icon = MODE_ICONS[option.id]

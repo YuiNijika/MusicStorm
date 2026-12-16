@@ -93,7 +93,7 @@ function PlayerBar({ onOpenFullPlayer }: PlayerBarProps) {
                 : "顺序播放"
     const primaryArtist = currentTrack?.artists?.find((item) => item.id)
     const artistLabel =
-        currentTrack?.source === "bilibili"
+        currentTrack?.source === "bilibili" || currentTrack?.source === "qishui"
             ? currentTrack.artist?.trim() ||
             currentTrack.artists
                 ?.map((artist) => artist.name.trim())
@@ -108,7 +108,9 @@ function PlayerBar({ onOpenFullPlayer }: PlayerBarProps) {
     const secondaryMeta =
         currentTrack?.source === "bilibili"
             ? currentTrack.tname?.trim()
-            : currentTrack?.album
+            : currentTrack?.source === "qishui"
+              ? currentTrack.album?.trim() || "汽水音乐"
+              : currentTrack?.album
 
     async function handleToggleLike() {
         if (!canLike || !currentTrack) {

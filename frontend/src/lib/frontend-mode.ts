@@ -1,11 +1,12 @@
 import type { AppRoute } from "@/lib/routes"
 
-export type FrontendMode = "netease" | "bilibili"
+export type FrontendMode = "netease" | "qishui" | "bilibili"
 
 export type WorkspaceModuleId = Extract<
     AppRoute,
     | "home"
     | "bilibili"
+    | "qishui"
     | "discover"
     | "search"
     | "local"
@@ -38,9 +39,14 @@ export const FRONTEND_MODE_OPTIONS: {
         description: "发现、歌单、电台与网易云搜索",
     },
     {
+        id: "qishui",
+        label: "汽水音乐模式",
+        description: "推荐歌单、汽水搜索与在线播放",
+    },
+    {
         id: "bilibili",
         label: "B站模式",
- description: "音乐排行、音频搜索与收藏夹",
+        description: "音乐排行、音频搜索与收藏夹",
     },
 ]
 
@@ -85,6 +91,23 @@ export const WORKSPACE_MODULES: Record<
             description: "听歌时长",
         },
     ],
+    qishui: [
+        {
+            id: "qishui",
+            label: "音乐",
+            description: "推荐歌单与汽水搜索",
+        },
+        {
+            id: "local",
+            label: "本地",
+            description: "本机音乐",
+        },
+        {
+            id: "stats",
+            label: "统计",
+            description: "播放与来源",
+        },
+    ],
     bilibili: [
  {
  id: "bilibili",
@@ -119,6 +142,10 @@ export const DEFAULT_WORKSPACE_LAYOUTS: WorkspaceLayouts = {
         id: module.id,
         visible: true,
     })),
+    qishui: WORKSPACE_MODULES.qishui.map((module) => ({
+        id: module.id,
+        visible: true,
+    })),
     bilibili: WORKSPACE_MODULES.bilibili.map((module) => ({
         id: module.id,
         visible: true,
@@ -131,7 +158,7 @@ const LAYOUT_STORAGE_KEY = "musicstorm-workspace-layouts"
 const MODE_EVENT = "musicstorm:frontend-mode"
 
 function isFrontendMode(value: unknown): value is FrontendMode {
-    return value === "netease" || value === "bilibili"
+    return value === "netease" || value === "qishui" || value === "bilibili"
 }
 
 function moduleIds(mode: FrontendMode): WorkspaceModuleId[] {
@@ -232,6 +259,7 @@ function readWorkspaceLayouts(): WorkspaceLayouts {
         const parsed = JSON.parse(raw) as Partial<WorkspaceLayouts>
         return {
             netease: normalizeLayout("netease", parsed.netease),
+            qishui: normalizeLayout("qishui", parsed.qishui),
             bilibili: normalizeLayout("bilibili", parsed.bilibili),
         }
     } catch {
@@ -263,7 +291,7 @@ function getWorkspaceModule(
 
 function resolveModeHome(mode: FrontendMode): WorkspaceModuleId {
     const first = DEFAULT_WORKSPACE_LAYOUTS[mode].find((item) => item.visible)
-    return first?.id ?? (mode === "bilibili" ? "bilibili" : "home")
+    return first?.id ?? (mode === "bilibili" ? "bilibili" : mode === "qishui" ? "qishui" : "home")
 }
 
 export {

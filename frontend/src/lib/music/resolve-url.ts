@@ -18,6 +18,7 @@ import {
 import { fetchSongUrl } from "@/lib/netease/track"
 import type { Track } from "@/lib/types"
 import { isWebMode } from "@/lib/web-mode"
+import { fetchQishuiAudioUrl } from "@/lib/qishui/client"
 
 export type ResolvePlayableResult =
     | {
@@ -176,6 +177,21 @@ async function resolvePlayableUrl(track: Track): Promise<ResolvePlayableResult> 
             ok: false,
             reason,
             entry: bestEntry,
+        }
+    }
+
+    if (track.source === "qishui") {
+        try {
+            const url = await fetchQishuiAudioUrl(track.id)
+            return { ok: true, url, track }
+        } catch (error) {
+            return {
+                ok: false,
+                reason:
+                    error instanceof Error
+                        ? error.message
+                        : "汽水音乐音频暂时不可用",
+            }
         }
     }
 

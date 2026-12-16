@@ -1,4 +1,4 @@
-import { AudioLines, Check, Music2 } from "lucide-react"
+import { AudioLines, Check, Headphones, Music2 } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -17,8 +17,15 @@ import { cn } from "@/lib/utils"
 
 const MODE_ICONS = {
     netease: Music2,
+    qishui: Headphones,
     bilibili: AudioLines,
 } as const
+
+const MODE_BUTTON_LABEL: Record<FrontendMode, string> = {
+    netease: "网易云",
+    qishui: "汽水音乐",
+    bilibili: "B站",
+}
 
 type FirstModeDialogProps = {
     mode: FrontendMode
@@ -41,7 +48,7 @@ function FirstModeDialog({ mode, onSelect }: FirstModeDialogProps) {
                     </DialogDescription>
                 </DialogHeader>
                 <div
-                    className="grid gap-3 sm:grid-cols-2"
+                    className="grid gap-3 sm:grid-cols-3"
                     role="radiogroup"
                     aria-label="默认模式"
                 >
@@ -102,7 +109,7 @@ function FirstModeDialog({ mode, onSelect }: FirstModeDialogProps) {
                     className="w-full"
                     onClick={() => onSelect(selectedMode)}
                 >
-                    使用{selectedMode === "bilibili" ? "B站" : "网易云"}模式
+                    使用{MODE_BUTTON_LABEL[selectedMode]}模式
                 </Button>
             </DialogContent>
         </Dialog>

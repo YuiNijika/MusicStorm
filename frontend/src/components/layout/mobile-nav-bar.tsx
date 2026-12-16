@@ -4,6 +4,7 @@ import {
     Compass,
     FolderOpen,
     Home,
+    Headphones,
     Library,
     LogIn,
     LogOut,
@@ -62,6 +63,7 @@ const ICONS: Record<AppRoute, LucideIcon> = {
     feedback: Settings2,
     home: Home,
     bilibili: AudioLines,
+    qishui: Headphones,
     discover: Compass,
     library: Library,
     radios: Podcast,
@@ -435,7 +437,7 @@ function MobileNavBar({ activeRoute, onNavigate, showActive = true }: MobileNavB
                                 )}
                             </DropdownMenuContent>
                         </DropdownMenu>
-                    ) : (
+                    ) : mode === "bilibili" ? (
                         <BilibiliAccountMenu
                             variant="compact"
                             side="bottom"
@@ -443,7 +445,7 @@ function MobileNavBar({ activeRoute, onNavigate, showActive = true }: MobileNavB
                             avatarPixels={24}
                             className="ml-1 size-10"
                         />
-                    )}
+                    ) : null}
                 </div>
             </div>
 
