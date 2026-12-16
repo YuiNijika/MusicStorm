@@ -630,16 +630,44 @@ async function authQrcode(): Promise<JsonRecord> {
     if (token && response.cookies.length) {
         authQrcodeCookies.set(token, response.cookies.join("; "))
     }
-    const copywriting = String(data.copywriting ?? "")
+    const rawCopywriting = data.copywriting ?? ""
+    let copywriting = typeof rawCopywriting === "string" ? rawCopywriting : ""
+    let pageTitle = ""
+    let copywritingTitle = ""
+    if (typeof rawCopywriting === "string" && rawCopywriting.trim().startsWith("{")) {
+        try {
+            const parsed = JSON.parse(rawCopywriting) as Record<string, unknown>
+            pageTitle = String(parsed.page_title ?? "")
+            copywritingTitle = String(parsed.title ?? "")
+            const desc = String(parsed.desc ?? "")
+            copywriting = desc
+                .replace(/\[color=[^\]]*\]/gi, "")
+                .replace(/\[\/color\]/gi, "")
+                .replace(/\[\/\]/g, "")
+                .replace(/\[[^\]]+\]/g, "")
+                .trim()
+        } catch {
+            // keep raw string when upstream is already plain text
+        }
+    }
+    const scanUrl = token
+        ? `https://bff-pc.qishui.com/light/invoke/scan_login?${new URLSearchParams({
+              token,
+              os: "Windows",
+              computer_name: "MusicStorm",
+          }).toString()}`
+        : String(data.qrcode_index_url ?? "")
     return {
         ...response.data,
         token,
         qrcode: String(data.qrcode ?? ""),
-        qrcode_index_url: String(data.qrcode_index_url ?? ""),
+        qrcode_index_url: scanUrl,
         expire_time: Number(data.expire_time ?? 0) || 0,
         web_name: String(data.web_name ?? ""),
         copywriting,
-        scan_app: copywriting.includes("抖音") ? "douyin" : "",
+        copywriting_title: copywritingTitle,
+        copywriting_page_title: pageTitle,
+        scan_app: copywriting.includes("抖音") || copywriting.includes("汽水") ? "douyin" : "",
     }
 }
 

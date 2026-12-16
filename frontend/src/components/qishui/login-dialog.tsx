@@ -49,17 +49,21 @@ function QishuiLoginDialog({
             .then(async (qr) => {
                 if (!active) return
                 token = qr.token
-                const imageSource =
-                    qr.qrcode &&
-                    (qr.qrcode.startsWith("data:") || qr.qrcode.startsWith("http"))
-                        ? qr.qrcode
-                        : await QRCode.toDataURL(qr.qrcode_index_url || qr.qrcode, {
-                              width: 220,
-                              margin: 1,
-                          })
+                const imageSource = qr.qrcode_index_url
+                    ? await QRCode.toDataURL(qr.qrcode_index_url, {
+                          width: 220,
+                          margin: 1,
+                      })
+                    : qr.qrcode && (qr.qrcode.startsWith("data:") || qr.qrcode.startsWith("http"))
+                      ? qr.qrcode
+                      : await QRCode.toDataURL(qr.qrcode || qr.token, { width: 220, margin: 1 })
                 if (!active) return
                 setQrImage(imageSource)
-                setMessage(qr.copywriting || "请使用抖音 App 扫码登录")
+                setMessage(
+                    [qr.copywritingTitle, qr.copywriting || "请使用汽水音乐 App 扫码登录"]
+                        .filter(Boolean)
+                        .join("\n"),
+                )
                 setLoading(false)
                 const poll = async () => {
                     if (!active || stop || !token) return
@@ -76,10 +80,14 @@ function QishuiLoginDialog({
                             onOpenChange(false)
                             return
                         }
-                        if (result.status === "1") {
-                            setMessage("已扫码，请在抖音 App 中确认登录")
-                        } else if (result.status === "2") {
-                            setMessage("已确认，正在完成登录…")
+                        const status = result.status.toLowerCase()
+                        if (status === "1" || status.includes("scan")) {
+                            setMessage("已扫码，请在汽水音乐 App 中确认登录")
+                        } else if (
+                            status === "2" ||
+                            status.includes("confirm")
+                        ) {
+                            setMessage("手机已确认，正在完成登录…")
                         } else if (result.error_code) {
                             setMessage("二维码已失效，请刷新重试")
                             stop = true
@@ -88,9 +96,9 @@ function QishuiLoginDialog({
                     } catch {
                         // 单次轮询失败继续等待下一次
                     }
-                    if (active && !stop) timer = window.setTimeout(poll, 2000)
+                    if (active && !stop) timer = window.setTimeout(poll, 3000)
                 }
-                timer = window.setTimeout(poll, 1500)
+                timer = window.setTimeout(poll, 2000)
             })
             .catch((reason: unknown) => {
                 if (!active) return
@@ -112,7 +120,7 @@ function QishuiLoginDialog({
                 <DialogHeader>
                     <DialogTitle>登录汽水音乐</DialogTitle>
                     <DialogDescription>
-                        使用抖音 App 扫码登录，汽水音乐与抖音账号互通。
+                        使用汽水音乐 App 扫码登录，按提示确认后即可同步歌单。
                     </DialogDescription>
                 </DialogHeader>
                 <div className="flex flex-col items-center gap-3">
@@ -134,7 +142,7 @@ function QishuiLoginDialog({
                             </span>
                         )}
                     </div>
-                    <p className="min-h-5 text-center text-xs text-muted-foreground">
+                    <p className="min-h-10 whitespace-pre-line text-center text-xs leading-relaxed text-muted-foreground">
                         {message}
                     </p>
                     <button

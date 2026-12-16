@@ -7,9 +7,9 @@ import type { AppRoute } from "@/lib/routes"
 import { cn } from "@/lib/utils"
 
 const BRAND_EYEBROW: Record<FrontendMode, string> = {
-    netease: "NETEASE CLOUD MUSIC",
+    netease: "CLOUD MUSIC",
     qishui: "QISHUI MUSIC",
-    bilibili: "BILIBILI MUSIC",
+    bilibili: "BILIBILI",
 }
 
 type ControlledSearch = {

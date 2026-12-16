@@ -392,31 +392,65 @@ type QishuiQrSession = {
     qrcode: string
     qrcode_index_url: string
     copywriting: string
+    copywritingTitle: string
+    copywritingPageTitle: string
     scan_app: string
     expire_time: number
 }
 
-async function qishuiAuthQrcode(): Promise<QishuiQrSession> {
-    if (useBuiltinQishui()) {
-        const data = (await builtinAll.authQrcode()) as Record<string, unknown>
-        return {
-            token: String(data.token ?? ""),
-            qrcode: String(data.qrcode ?? ""),
-            qrcode_index_url: String(data.qrcode_index_url ?? ""),
-            copywriting: String(data.copywriting ?? ""),
-            scan_app: String(data.scan_app ?? ""),
-            expire_time: Number(data.expire_time ?? 0) || 0,
+function cleanCopywritingTag(value: string): string {
+    return value
+        .replace(/\[color=[^\]]*\]/gi, "")
+        .replace(/\[\/color\]/gi, "")
+        .replace(/\[\/\]/g, "")
+        .replace(/\[[^\]]+\]/g, "")
+        .trim()
+}
+
+function normalizeQrcodePayload(data: Record<string, unknown>): QishuiQrSession {
+    const token = String(data.token ?? "")
+    let text = String(data.copywriting ?? "")
+    let title = String(data.copywriting_title ?? data.title ?? "")
+    let pageTitle = String(data.copywriting_page_title ?? data.page_title ?? "")
+    if (text.trim().startsWith("{")) {
+        try {
+            const parsed = JSON.parse(text) as Record<string, unknown>
+            title = String(parsed.title ?? title)
+            pageTitle = String(parsed.page_title ?? pageTitle)
+            text = cleanCopywritingTag(String(parsed.desc ?? ""))
+        } catch {
+            // keep raw text
         }
+    } else {
+        text = cleanCopywritingTag(text)
     }
-    const data = await qishuiRequest<Record<string, unknown>>("auth/qrcode", {})
+    // 上游 qrcode_index_url 指向已下线的 sdk-next 页面，统一改用汽水有效扫码落地页
+    const scanUrl = token
+        ? `https://bff-pc.qishui.com/light/invoke/scan_login?${new URLSearchParams({
+              token,
+              os: "Windows",
+              computer_name: "MusicStorm",
+          }).toString()}`
+        : String(data.qrcode_index_url ?? "")
     return {
-        token: String(data.token ?? ""),
+        token,
         qrcode: String(data.qrcode ?? ""),
-        qrcode_index_url: String(data.qrcode_index_url ?? ""),
-        copywriting: String(data.copywriting ?? ""),
+        qrcode_index_url: scanUrl,
+        copywriting: text || "请使用汽水音乐 App 扫码登录",
+        copywritingTitle: title,
+        copywritingPageTitle: pageTitle,
         scan_app: String(data.scan_app ?? ""),
         expire_time: Number(data.expire_time ?? 0) || 0,
     }
+}
+
+async function qishuiAuthQrcode(): Promise<QishuiQrSession> {
+    if (useBuiltinQishui()) {
+        return normalizeQrcodePayload((await builtinAll.authQrcode()) as Record<string, unknown>)
+    }
+    return normalizeQrcodePayload(
+        await qishuiRequest<Record<string, unknown>>("auth/qrcode", {}),
+    )
 }
 
 async function qishuiAuthQrcodeStatus(token: string): Promise<{
