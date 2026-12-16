@@ -81,11 +81,30 @@ function activateQrLogin(onSuccess: () => void | Promise<void>): () => void {
         if (migrateNeteaseIdentityForQr()) {
             console.warn("[login] 检测到旧设备指纹，已轮换 deviceId 并清理残留 cookie")
         }
-    }
-    // 上次登录成功但用户已退出：允许重新生成二维码
-    if (snapshot.kind === "success" && !isNeteaseLoggedIn()) {
-        succeeded = false
-        commit({ kind: "idle", qrimg: "", hint: "", message: "" })
+        // 用户主动打开登录弹窗（包括已登录时点“添加账号”）必须重新建码，
+        // 不能被上一次的 success 快照或已登录状态拦住；仅沿用 StrictMode
+        // 双挂载时已经在途的 loading/waiting 会话，避免重复建码。
+        if (
+            snapshot.kind !== "loading" &&
+            snapshot.kind !== "waiting" &&
+            snapshot.kind !== "finishing"
+        ) {
+            succeeded = false
+            commit({ kind: "idle", qrimg: "", hint: "", message: "" })
+            void startQrLogin(false, "", true)
+            return () => {
+                activeDialogs.delete(onSuccess)
+                queueMicrotask(() => {
+                    if (activeDialogs.size === 0) {
+                        attempt += 1
+                        clearTimer()
+                        if (snapshot.kind !== "success") {
+                            commit({ kind: "idle", qrimg: "", hint: "", message: "" })
+                        }
+                    }
+                })
+            }
+        }
     }
     void startQrLogin()
     return () => {
@@ -105,20 +124,25 @@ function activateQrLogin(onSuccess: () => void | Promise<void>): () => void {
     }
 }
 
-async function startQrLogin(force = false, notice = ""): Promise<void> {
+async function startQrLogin(
+    force = false,
+    notice = "",
+    allowLoggedIn = false,
+): Promise<void> {
     if (!force) {
         if (succeeded) {
-            // 已登录或被成功静默期保护时，任何自动启动一律忽略
-            if (isNeteaseLoggedIn()) {
+            // 已登录或被成功静默期保护时，任何自动启动一律忽略；
+            // 用户主动打开添加账号弹窗时（allowLoggedIn）不受此限制
+            if (isNeteaseLoggedIn() && !allowLoggedIn) {
                 return
             }
-            if (Date.now() - lastSuccessAt < SUCCESS_COOLDOWN_MS) {
+            if (!allowLoggedIn && Date.now() - lastSuccessAt < SUCCESS_COOLDOWN_MS) {
                 return
             }
             succeeded = false
         }
-        if (isNeteaseLoggedIn()) {
-            // 本地已有登录凭证时，不要再自动生成二维码
+        if (isNeteaseLoggedIn() && !allowLoggedIn) {
+            // 自动触发时本地已有登录凭证，不要再生成二维码
             return
         }
         // 已有在途/等待/成功态时，非强制启动一律忽略：

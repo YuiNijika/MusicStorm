@@ -44,6 +44,42 @@ function createHtml5Engine(handlers: AudioEngineHandlers = {}): AudioEngine {
     let readyCancel = false
     // load() 会重置 playbackRate，需在换源后按当前倍速重新设置
     let currentRate = 1
+    // Kasumi 的 app.local 本地文件响应不支持 Range，直接作为音频源无法 seek
+    // （拖进度会回到 0）。先整文件转 Blob URL，Blob 由浏览器内存支持任意 seek。
+    const LOCAL_FILE_URL_PATTERN = /^https://////app//.local///__ksm_file(?:[?#]|$)/i
+    let currentBlobUrl: string | null = null
+    let loadedSourceUrl: string | null = null
+    let loadToken = 0
+    let destroyed = false
+
+    function releaseBlobUrl(): void {
+        if (currentBlobUrl) {
+            URL.revokeObjectURL(currentBlobUrl)
+            currentBlobUrl = null
+        }
+    }
+
+    async function toSeekableSource(url: string): Promise<string> {
+        if (!LOCAL_FILE_URL_PATTERN.test(url)) {
+            return url
+        }
+        try {
+            const response = await fetch(url, {
+                method: "GET",
+                cache: "no-store",
+            })
+            if (!response.ok) {
+                return url
+            }
+            const blob = await response.blob()
+            if (!blob.size) {
+                return url
+            }
+            return URL.createObjectURL(blob)
+        } catch {
+            return url
+        }
+    }
     // Web Audio 均衡器：惰性创建，仅启用 EQ 时才接管音频输出
     let eqContext: AudioContext | null = null
     let eqFilters: BiquadFilterNode[] = []
@@ -177,15 +213,31 @@ function createHtml5Engine(handlers: AudioEngineHandlers = {}): AudioEngine {
     window.addEventListener("resume", onResume as EventListener)
 
     return {
-        load(url) {
-            if (audio.src === url) {
+        async load(url) {
+            if (loadedSourceUrl === url && audio.src) {
                 return
             }
             // 换源后旧的挂起 seek 作废
             pendingSeekMs = null
             readyCancel = true
             readyPromise = null
-            audio.src = url
+            loadedSourceUrl = url
+            const token = ++loadToken
+            if (destroyed) {
+                return
+            }
+            const playableUrl = await toSeekableSource(url)
+            if (token !== loadToken || destroyed) {
+                if (playableUrl !== url) {
+                    URL.revokeObjectURL(playableUrl)
+                }
+                return
+            }
+            releaseBlobUrl()
+            if (playableUrl !== url) {
+                currentBlobUrl = playableUrl
+            }
+            audio.src = playableUrl
             audio.load()
             readyCancel = false
             // 元数据未就绪时设置 playbackRate 等价于改 defaultPlaybackRate，加载后仍生效
@@ -292,6 +344,10 @@ function createHtml5Engine(handlers: AudioEngineHandlers = {}): AudioEngine {
             return safeDurationMs(audio)
         },
         destroy() {
+            destroyed = true
+            loadToken += 1
+            loadedSourceUrl = null
+            releaseBlobUrl()
             document.removeEventListener("visibilitychange", onVisibilityChange)
             window.removeEventListener("focus", onResume)
             window.removeEventListener("resume", onResume as EventListener)

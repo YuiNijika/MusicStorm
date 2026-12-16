@@ -61,6 +61,19 @@ function shouldUseNativeForTrack(input: {
     if (isAndroid() && hasAndroidAudio()) {
         return true
     }
+    // Kasumi 桌面宿主原生音频只接受 scope 虚拟路径；本地歌曲与 B 站缓存音频
+    // 统一交给 WebView2 H5 引擎（app://cache 文件由前端转 Blob URL 支持 seek）
+    if (
+        (track.source === "local" || track.source === "bilibili") &&
+        typeof window !== "undefined" &&
+        Boolean(
+            (window as unknown as {
+                __TAURI_INTERNALS__?: { kasumi?: boolean }
+            }).__TAURI_INTERNALS__?.kasumi,
+        )
+    ) {
+        return false
+    }
     if (!filePath || track.source === "netease") {
         return false
     }

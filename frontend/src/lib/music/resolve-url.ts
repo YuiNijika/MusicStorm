@@ -1,4 +1,4 @@
-import { convertFileSrc } from "@tauri-apps/api/core"
+import { convertFileSrc, invoke } from "@tauri-apps/api/core"
 
 import { resolveBilibiliAudio } from "@/lib/bilibili/playback"
 import {
@@ -78,10 +78,23 @@ async function resolvePlayableUrl(track: Track): Promise<ResolvePlayableResult> 
                 track,
             }
         }
+        let playablePath = track.filePath
+        try {
+            // Kasumi 的本地文件协议只允许 app://data/cache/tmp；
+            // 真实磁盘文件先由原生插件硬链接/复制到 app://cache/local-media
+            const prepared = await invoke<string | null>("prepare_local_media", {
+                path: track.filePath,
+            })
+            if (prepared) {
+                playablePath = prepared
+            }
+        } catch {
+            // 非 Kasumi 宿主或旧版插件：沿用原路径转换
+        }
         try {
             return {
                 ok: true,
-                url: convertFileSrc(track.filePath),
+                url: convertFileSrc(playablePath),
                 filePath: track.filePath,
                 track,
             }

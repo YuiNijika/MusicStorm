@@ -1,6 +1,10 @@
 #pragma once
 
 #include <bcrypt.h>
+#include <propkey.h>
+#include <propsys.h>
+#include <shobjidl.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <atomic>
@@ -14,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <type_traits>
 #include <variant>
 #include <vector>
@@ -480,6 +485,375 @@ bool IsAudioName(const std::string& name) {
         extensions.end(),
         extension
     ) != extensions.end();
+}
+
+std::wstring Utf8ToWide(const std::string& value) {
+    if (value.empty()) {
+        return {};
+    }
+    const int length = MultiByteToWideChar(
+        CP_UTF8,
+        0,
+        value.c_str(),
+        static_cast<int>(value.size()),
+        nullptr,
+        0
+    );
+    if (length <= 0) {
+        return {};
+    }
+    std::wstring result(static_cast<std::size_t>(length), L'\0');
+    MultiByteToWideChar(
+        CP_UTF8,
+        0,
+        value.c_str(),
+        static_cast<int>(value.size()),
+        result.data(),
+        length
+    );
+    return result;
+}
+
+std::string WideToUtf8(const std::wstring& value) {
+    if (value.empty()) {
+        return {};
+    }
+    const int length = WideCharToMultiByte(
+        CP_UTF8,
+        0,
+        value.c_str(),
+        static_cast<int>(value.size()),
+        nullptr,
+        0,
+        nullptr,
+        nullptr
+    );
+    if (length <= 0) {
+        return {};
+    }
+    std::string result(static_cast<std::size_t>(length), '\0');
+    WideCharToMultiByte(
+        CP_UTF8,
+        0,
+        value.c_str(),
+        static_cast<int>(value.size()),
+        result.data(),
+        length,
+        nullptr,
+        nullptr
+    );
+    return result;
+}
+
+std::string NormalizeRealPath(const std::filesystem::path& path) {
+    std::error_code error;
+    auto absolute = std::filesystem::absolute(path, error);
+    if (error) {
+        absolute = path;
+    }
+    return WideToUtf8(absolute.lexically_normal().wstring());
+}
+
+std::optional<KSMMediaProbe> ProbeRealMedia(const std::string& path) {
+    const auto wide = Utf8ToWide(path);
+    if (wide.empty()) {
+        return std::nullopt;
+    }
+    std::error_code error;
+    const std::filesystem::path file_path(wide);
+    if (!std::filesystem::is_regular_file(file_path, error) || error) {
+        return std::nullopt;
+    }
+    KSMMediaProbe probe;
+    const auto stem = file_path.stem().wstring();
+    probe.title = WideToUtf8(stem);
+    probe.format = FileExtension(WideToUtf8(file_path.filename().wstring()));
+
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool should_uninitialize = SUCCEEDED(init);
+
+    Microsoft::WRL::ComPtr<IShellItem2> item;
+    if (SUCCEEDED(SHCreateItemFromParsingName(
+            wide.c_str(),
+            nullptr,
+            IID_PPV_ARGS(&item)
+        )) && item) {
+        Microsoft::WRL::ComPtr<IPropertyStore> store;
+        if (SUCCEEDED(item->GetPropertyStore(
+                GPS_DEFAULT,
+                IID_PPV_ARGS(&store)
+            )) && store) {
+            const auto read_string = [&store](
+                REFPROPERTYKEY key
+            ) -> std::optional<std::string> {
+                PROPVARIANT value;
+                PropVariantInit(&value);
+                std::optional<std::string> text;
+                if (
+                    SUCCEEDED(store->GetValue(key, &value)) &&
+                    value.vt == VT_LPWSTR &&
+                    value.pwszVal != nullptr
+                ) {
+                    text = WideToUtf8(value.pwszVal);
+                }
+                PropVariantClear(&value);
+                return text;
+            };
+            if (const auto title = read_string(PKEY_Title);
+                title && !title->empty()) {
+                probe.title = *title;
+            }
+            if (const auto artist = read_string(PKEY_Music_Artist);
+                artist && !artist->empty()) {
+                probe.artist = *artist;
+            }
+            if (const auto album = read_string(PKEY_Music_AlbumTitle);
+                album && !album->empty()) {
+                probe.album = *album;
+            }
+            PROPVARIANT duration;
+            PropVariantInit(&duration);
+            if (SUCCEEDED(store->GetValue(PKEY_Media_Duration, &duration))) {
+                if (duration.vt == VT_UI8) {
+                    probe.duration_ms = static_cast<int>(
+                        duration.uhVal.QuadPart / 10'000
+                    );
+                } else if (duration.vt == VT_FILETIME) {
+                    ULARGE_INTEGER ticks{};
+                    ticks.LowPart = duration.filetime.dwLowDateTime;
+                    ticks.HighPart = duration.filetime.dwHighDateTime;
+                    probe.duration_ms = static_cast<int>(
+                        ticks.QuadPart / 10'000
+                    );
+                }
+            }
+            PropVariantClear(&duration);
+        }
+    }
+
+    if (should_uninitialize) {
+        CoUninitialize();
+    }
+    return probe;
+}
+
+std::optional<std::string> PrepareLocalMediaCache(
+    const KSMFileSystem& file_system,
+    const std::string& raw_path
+) {
+    const auto input_begin = raw_path.find_first_not_of(" \t\r\n");
+    if (input_begin == std::string::npos) {
+        return std::nullopt;
+    }
+    const auto input_end = raw_path.find_last_not_of(" \t\r\n");
+    const std::string input =
+        raw_path.substr(input_begin, input_end - input_begin + 1);
+    if (input.starts_with("app://cache/")) {
+        return input;
+    }
+    if (input.starts_with("app://scope/")) {
+        // 旧版本导入的临时 scope 路径只在当前宿主会话有效，播放前由宿主校验存在性
+        return input;
+    }
+    const std::string normalized = NormalizeRealPath(Utf8ToWide(input));
+    std::error_code error;
+    const std::filesystem::path source(Utf8ToWide(normalized));
+    if (
+        !std::filesystem::is_regular_file(source, error) ||
+        error ||
+        !IsAudioName(FileName(normalized))
+    ) {
+        return std::nullopt;
+    }
+    const auto path_bytes = std::vector<std::uint8_t>(
+        normalized.begin(),
+        normalized.end()
+    );
+    const std::string extension = FileExtension(FileName(normalized));
+    const std::string cached_path =
+        "app://cache/local-media/" +
+        Sha256Hex(path_bytes).substr(0, 32) + "." + extension;
+    if (file_system.Exists(cached_path)) {
+        return cached_path;
+    }
+    const auto target = file_system.ResolveWritableFile(cached_path);
+    if (!target) {
+        return std::nullopt;
+    }
+    std::error_code create_error;
+    std::filesystem::create_directories(
+        target->parent_path(),
+        create_error
+    );
+    if (
+        CreateHardLinkW(
+            target->c_str(),
+            source.c_str(),
+            nullptr
+        )
+    ) {
+        return cached_path;
+    }
+    // 跨盘符或文件系统不支持硬链接时退回复制；本地媒体放缓存目录，不修改源文件
+    if (CopyFileW(source.c_str(), target->c_str(), FALSE)) {
+        return cached_path;
+    }
+    return std::nullopt;
+}
+
+std::vector<std::string> PickRealMusicFiles() {
+    std::vector<std::string> picked;
+    std::thread worker([&picked]() {
+        const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const bool should_uninitialize = SUCCEEDED(init);
+        Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
+        if (SUCCEEDED(CoCreateInstance(
+                CLSID_FileOpenDialog,
+                nullptr,
+                CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(&dialog)
+            )) && dialog) {
+            DWORD options = 0;
+            if (SUCCEEDED(dialog->GetOptions(&options))) {
+                dialog->SetOptions(
+                    options |
+                    FOS_ALLOWMULTISELECT |
+                    FOS_FORCEFILESYSTEM |
+                    FOS_FILEMUSTEXIST |
+                    FOS_PATHMUSTEXIST
+                );
+            }
+            const COMDLG_FILTERSPEC types[] = {
+                {
+                    L"音频文件",
+                    L"*.mp3;*.flac;*.wav;*.m4a;*.aac;*.ogg;*.opus;*.wma;*.ape"
+                },
+                {L"所有文件", L"*.*"}
+            };
+            dialog->SetFileTypes(
+                static_cast<UINT>(std::size(types)),
+                types
+            );
+            dialog->SetTitle(L"选择音乐文件");
+            if (SUCCEEDED(dialog->Show(GetForegroundWindow()))) {
+                Microsoft::WRL::ComPtr<IShellItemArray> items;
+                if (SUCCEEDED(dialog->GetResults(&items)) && items) {
+                    DWORD count = 0;
+                    items->GetCount(&count);
+                    for (DWORD index = 0; index < count; ++index) {
+                        Microsoft::WRL::ComPtr<IShellItem> item;
+                        if (FAILED(items->GetItemAt(index, &item)) || !item) {
+                            continue;
+                        }
+                        PWSTR path = nullptr;
+                        if (
+                            SUCCEEDED(item->GetDisplayName(
+                                SIGDN_FILESYSPATH,
+                                &path
+                            )) &&
+                            path
+                        ) {
+                            picked.push_back(
+                                NormalizeRealPath(
+                                    std::filesystem::path(path)
+                                )
+                            );
+                            CoTaskMemFree(path);
+                        }
+                    }
+                }
+            }
+        }
+        if (should_uninitialize) {
+            CoUninitialize();
+        }
+    });
+    worker.join();
+    return picked;
+}
+
+std::optional<std::string> PickRealMusicFolder() {
+    std::optional<std::string> picked;
+    std::thread worker([&picked]() {
+        const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        const bool should_uninitialize = SUCCEEDED(init);
+        Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
+        if (SUCCEEDED(CoCreateInstance(
+                CLSID_FileOpenDialog,
+                nullptr,
+                CLSCTX_INPROC_SERVER,
+                IID_PPV_ARGS(&dialog)
+            )) && dialog) {
+            DWORD options = 0;
+            if (SUCCEEDED(dialog->GetOptions(&options))) {
+                dialog->SetOptions(
+                    options |
+                    FOS_PICKFOLDERS |
+                    FOS_FORCEFILESYSTEM |
+                    FOS_PATHMUSTEXIST
+                );
+            }
+            dialog->SetTitle(L"选择音乐文件夹");
+            if (SUCCEEDED(dialog->Show(GetForegroundWindow()))) {
+                Microsoft::WRL::ComPtr<IShellItem> item;
+                if (SUCCEEDED(dialog->GetResult(&item)) && item) {
+                    PWSTR path = nullptr;
+                    if (
+                        SUCCEEDED(item->GetDisplayName(
+                            SIGDN_FILESYSPATH,
+                            &path
+                        )) &&
+                        path
+                    ) {
+                        picked = NormalizeRealPath(
+                            std::filesystem::path(path)
+                        );
+                        CoTaskMemFree(path);
+                    }
+                }
+            }
+        }
+        if (should_uninitialize) {
+            CoUninitialize();
+        }
+    });
+    worker.join();
+    return picked;
+}
+
+void CollectRealAudioFiles(
+    const std::filesystem::path& root,
+    std::vector<std::string>& output
+) {
+    std::error_code error;
+    std::filesystem::recursive_directory_iterator iterator(
+        root,
+        std::filesystem::directory_options::skip_permission_denied,
+        error
+    );
+    const std::filesystem::recursive_directory_iterator end;
+    for (; !error && iterator != end; iterator.increment(error)) {
+        if (output.size() >= 2000) {
+            break;
+        }
+        const auto& entry = *iterator;
+        std::error_code status_error;
+        const auto status = entry.symlink_status(status_error);
+        if (status_error || std::filesystem::is_symlink(status)) {
+            continue;
+        }
+        const auto name = WideToUtf8(entry.path().filename().wstring());
+        if (name.empty() || name.front() == '.') {
+            continue;
+        }
+        if (!entry.is_regular_file(status_error) || status_error) {
+            continue;
+        }
+        if (!IsAudioName(name)) {
+            continue;
+        }
+        output.push_back(NormalizeRealPath(entry.path()));
+    }
 }
 
 std::string Trimmed(std::string value) {
@@ -2309,19 +2683,27 @@ inline Json MusicStormPlugin::Dispatch(
                 : std::nullopt
         );
     }
+    if (name == "prepare_local_media") {
+        if (!context.file_system) {
+            return nullptr;
+        }
+        const std::string path = RequiredString(payload, "path");
+        const auto cached = PrepareLocalMediaCache(*context.file_system, path);
+        return cached ? Json(*cached) : Json(nullptr);
+    }
     if (name == "pick_music_folder") {
         if (!context.host_services) {
             return nullptr;
         }
-        const auto scope = context.host_services->OpenFolder({});
-        return scope ? Json(scope->path) : Json(nullptr);
+        // 返回真实文件系统路径：本地曲库需要跨重启持久化，不能保存宿主临时 scope 路径
+        const auto folder = PickRealMusicFolder();
+        return folder ? Json(*folder) : Json(nullptr);
     }
     if (name == "pick_music_files") {
-        if (!context.host_services) {
-            return nullptr;
-        }
-        const auto scope = context.host_services->OpenFiles({});
-        return scope ? Json(scope->files) : Json(nullptr);
+        // Kasumi OpenFiles 返回 app://scope/<id>/file-N 虚拟路径，文件名没有扩展名，
+        // 后续按扩展名过滤会把所有选择当成非音频；这里直接使用系统多选对话框返回真实路径
+        const auto files = PickRealMusicFiles();
+        return files.empty() ? Json(nullptr) : Json(files);
     }
     if (name == "pick_download_folder") {
         if (!context.host_services) {
@@ -2506,7 +2888,55 @@ inline Json MusicStormPlugin::Dispatch(
                 "The media service is not configured."
             );
         }
-        const std::string path = RequiredString(payload, "path");
+        const std::string raw_path = RequiredString(payload, "path");
+        const std::string path = raw_path.starts_with("app://scope/")
+            ? raw_path
+            : NormalizeRealPath(Utf8ToWide(raw_path));
+        if (!path.starts_with("app://scope/")) {
+            std::error_code error;
+            const std::filesystem::path root(Utf8ToWide(path));
+            if (
+                !std::filesystem::is_directory(root, error) ||
+                error
+            ) {
+                throw KSMHostException(
+                    "NOT_FOUND",
+                    "不是有效文件夹"
+                );
+            }
+            std::vector<std::string> files;
+            CollectRealAudioFiles(root, files);
+            Json tracks = Json::array();
+            for (const auto& file : files) {
+                tracks.push_back(TrackFromProbe(
+                    file,
+                    FileName(file),
+                    ProbeRealMedia(file)
+                ));
+            }
+            if (name == "scan_music_folder") {
+                return tracks;
+            }
+            Json groups = Json::array();
+            for (const auto& file : files) {
+                const std::string parent = NormalizeRealPath(
+                    Utf8ToWide(ParentPath(file))
+                );
+                if (
+                    !parent.empty() &&
+                    parent != path &&
+                    std::find(groups.begin(), groups.end(), Json(parent)) ==
+                        groups.end()
+                ) {
+                    groups.push_back(parent);
+                }
+            }
+            return Json{
+                {"displayName", FileName(path)},
+                {"groupFolders", groups},
+                {"tracks", std::move(tracks)}
+            };
+        }
         std::vector<KSMWalkEntry> entries;
         if (path.starts_with("app://scope/")) {
             entries = context.host_services->Walk(
@@ -2587,10 +3017,30 @@ inline Json MusicStormPlugin::Dispatch(
                 if (!IsAudioName(file_name)) {
                     continue;
                 }
+                if (path.starts_with("app://scope/")) {
+                    tracks.push_back(TrackFromProbe(
+                        path,
+                        file_name,
+                        context.host_services->ProbeMedia(path)
+                    ));
+                    continue;
+                }
+                const std::string normalized =
+                    NormalizeRealPath(Utf8ToWide(path));
+                std::error_code error;
+                if (
+                    !std::filesystem::is_regular_file(
+                        std::filesystem::path(Utf8ToWide(normalized)),
+                        error
+                    ) ||
+                    error
+                ) {
+                    continue;
+                }
                 tracks.push_back(TrackFromProbe(
-                    path,
+                    normalized,
                     file_name,
-                    context.host_services->ProbeMedia(path)
+                    ProbeRealMedia(normalized)
                 ));
             }
         }
