@@ -239,7 +239,7 @@ function GlobalSearchPage() {
         activeTab === "tracks" ? results.tracks.length > 0 : cards.length > 0
 
     return (
-        <div className="mx-auto w-full max-w-[1200px] space-y-6 pb-8">
+        <div className="space-y-8 pb-4">
             <BrandSearchHeader
                 mode={mode}
                 eyebrow={`${MODE_LABEL[mode]} · SEARCH`}
@@ -310,7 +310,7 @@ function GlobalSearchPage() {
                             src={detail.playlist?.coverUrl ?? ""}
                             alt={detail.playlist?.title ?? "汽水歌单"}
                             size="lg"
-                            className="size-16 rounded-2xl"
+                            className="rounded-2xl"
                         />
                         <div className="min-w-0">
                             <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
@@ -424,8 +424,8 @@ function GlobalSearchPage() {
                                     <Cover
                                         src={card.coverUrl}
                                         alt={card.title}
-                                        size="lg"
-                                        className="aspect-square w-full rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
+                                        size="xl"
+                                        className="rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
                                     />
                                     <p className="mt-2 line-clamp-2 text-sm font-medium">
                                         {card.title}

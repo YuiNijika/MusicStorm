@@ -41,6 +41,8 @@ function QishuiLoginDialog({
         let active = true
         let token = ""
         let stop = false
+        let confirmed = false
+        let confirmedTicks = 0
         let timer: number | undefined
         setLoading(true)
         setMessage("正在获取登录二维码…")
@@ -77,21 +79,38 @@ function QishuiLoginDialog({
                                 description: "已同步账号歌单",
                             })
                             await onLoggedIn?.()
+                            if (!active) return
                             onOpenChange(false)
                             return
                         }
                         const status = result.status.toLowerCase()
-                        if (status === "1" || status.includes("scan")) {
+                        if (result.error_code) {
+                            if (confirmed) {
+                                confirmedTicks += 1
+                                if (confirmedTicks >= 8) {
+                                    stop = true
+                                    setMessage("已确认登录，但登录态获取超时，请刷新二维码重试")
+                                    return
+                                }
+                                setMessage("手机已确认，正在获取登录态…")
+                            } else if (result.error_code === 7) {
+                                setMessage("操作过于频繁，稍后自动重试…")
+                            } else if (result.error_code === 2046) {
+                                confirmed = true
+                                setMessage("已确认登录，需要进行安全验证…")
+                            } else {
+                                setMessage("二维码已失效，请刷新重试")
+                                stop = true
+                                return
+                            }
+                        } else if (status === "1" || status.includes("scan")) {
                             setMessage("已扫码，请在汽水音乐 App 中确认登录")
                         } else if (
                             status === "2" ||
                             status.includes("confirm")
                         ) {
+                            confirmed = true
                             setMessage("手机已确认，正在完成登录…")
-                        } else if (result.error_code) {
-                            setMessage("二维码已失效，请刷新重试")
-                            stop = true
-                            return
                         }
                     } catch {
                         // 单次轮询失败继续等待下一次

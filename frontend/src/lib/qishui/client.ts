@@ -99,14 +99,24 @@ async function qishuiRequest<T>(
 }
 
 type QishuiArtist = { id?: string; name?: string }
-type QishuiAlbum = { id?: string; name?: string; cover_url?: string }
+type QishuiCoverValue =
+    | string
+    | {
+          url?: string
+          uri?: string
+          urls?: string[]
+          cover_url?: string
+      }
+type QishuiAlbum = { id?: string; name?: string; cover_url?: string | QishuiCoverValue; url_cover?: QishuiCoverValue }
 type QishuiTrackRaw = {
     id?: string | number
     name?: string
     title?: string
     duration?: number
     duration_ms?: number
-    cover_url?: string
+    cover_url?: string | QishuiCoverValue
+    url_cover?: QishuiCoverValue
+    cover?: QishuiCoverValue
     album?: QishuiAlbum
     artists?: QishuiArtist[]
     artist?: string
@@ -118,11 +128,29 @@ type QishuiPlaylistRaw = {
     title?: string
     name?: string
     description?: string
+    desc?: string
     intro?: string
-    cover_url?: string
+    cover_url?: string | QishuiCoverValue
+    url_cover?: QishuiCoverValue
+    cover?: QishuiCoverValue
     count_tracks?: number
     track_count?: number
     playlist?: QishuiPlaylistRaw
+    raw?: QishuiPlaylistRaw
+}
+
+function pickQishuiCover(value: QishuiCoverValue | undefined | null): string {
+    if (!value) return ""
+    if (typeof value === "string") return value
+    if (Array.isArray(value.urls) && value.urls.length > 0 && value.uri) {
+        return `${value.urls[0] ?? ""}${value.uri}`
+    }
+    return (
+        (typeof value.url === "string" && value.url) ||
+        (typeof value.cover_url === "string" && value.cover_url) ||
+        (typeof value.uri === "string" && value.uri) ||
+        ""
+    )
 }
 
 function normalizeDuration(raw: QishuiTrackRaw): number {
@@ -140,12 +168,21 @@ function normalizeQishuiTrack(item: QishuiTrackRaw | null | undefined): Track | 
     const artists = (source.artists ?? []).filter((artist) => artist && artist.name)
     const artist = source.artist ?? artists.map((a) => a.name).filter(Boolean).join(" / ")
     const album = source.album ?? {}
+    const coverUrl =
+        pickQishuiCover(source.cover_url) ||
+        pickQishuiCover(album.cover_url) ||
+        pickQishuiCover(album.url_cover) ||
+        pickQishuiCover(source.url_cover) ||
+        pickQishuiCover(source.cover) ||
+        pickQishuiCover(item.cover_url) ||
+        pickQishuiCover(item.url_cover) ||
+        ""
     return {
         id,
         title: title || "未知歌曲",
         artist: artist || "未知艺人",
         album: album.name ?? "",
-        coverUrl: upgradeUrl(source.cover_url ?? album.cover_url ?? item.cover_url ?? ""),
+        coverUrl: upgradeUrl(coverUrl),
         durationMs: normalizeDuration(source),
         source: "qishui",
         artists: artists.map((entry) => ({
@@ -158,15 +195,23 @@ function normalizeQishuiTrack(item: QishuiTrackRaw | null | undefined): Track | 
 function normalizeQishuiPlaylist(item: QishuiPlaylistRaw | null | undefined): Playlist | null {
     if (!item) return null
     const source = item.playlist ?? item
+    const raw = source.raw ?? item.raw
     const id = String(source.id ?? "")
     if (!id) return null
+    const coverUrl =
+        pickQishuiCover(source.cover_url) ||
+        pickQishuiCover(source.url_cover) ||
+        pickQishuiCover(source.cover) ||
+        pickQishuiCover(raw?.cover_url) ||
+        pickQishuiCover(raw?.url_cover) ||
+        ""
     return {
         id,
         title: source.title ?? source.name ?? "汽水歌单",
-        coverUrl: upgradeUrl(source.cover_url ?? ""),
+        coverUrl: upgradeUrl(coverUrl),
         trackIds: [],
         source: "qishui",
-        description: source.description ?? source.intro ?? "",
+        description: source.description ?? source.desc ?? source.intro ?? raw?.desc ?? "",
         trackCount: source.count_tracks ?? source.track_count,
     }
 }
@@ -462,20 +507,24 @@ async function qishuiAuthQrcodeStatus(token: string): Promise<{
     if (useBuiltinQishui()) {
         const data = (await builtinAll.authQrcodeStatus(token)) as Record<string, unknown>
         const auth = (data.auth ?? {}) as Record<string, unknown>
+        const sessionid = String(auth.sessionid ?? "")
+        if (sessionid && !getQishuiCookie()) setQishuiCookie(`sessionid=${sessionid}`)
         return {
             status: String(data.status ?? ""),
             error_code: Number(data.error_code ?? 0) || 0,
             scan_app_id: Number(data.scan_app_id ?? 0) || 0,
-            sessionid: String(auth.sessionid ?? ""),
+            sessionid,
         }
     }
     const data = await qishuiRequest<Record<string, unknown>>("auth/qrcode/status", { token })
     const auth = (data.auth ?? {}) as Record<string, unknown>
+    const sessionid = String(auth.sessionid ?? "")
+    if (sessionid && !getQishuiCookie()) setQishuiCookie(`sessionid=${sessionid}`)
     return {
         status: String(data.status ?? ""),
         error_code: Number(data.error_code ?? 0) || 0,
         scan_app_id: Number(data.scan_app_id ?? 0) || 0,
-        sessionid: String(auth.sessionid ?? ""),
+        sessionid,
     }
 }
 

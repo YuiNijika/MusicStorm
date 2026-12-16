@@ -603,14 +603,35 @@ async function downloadUrl(trackId: string): Promise<JsonRecord> {
 
 const authQrcodeCookies = new Map<string, string>()
 
+function mergeCookieStrings(...values: string[]): string {
+    const map = new Map<string, string>()
+    for (const raw of values) {
+        for (const part of String(raw || "").split(";")) {
+            const trimmed = part.trim()
+            if (!trimmed) continue
+            const eq = trimmed.indexOf("=")
+            if (eq <= 0) continue
+            map.set(trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim())
+        }
+    }
+    return [...map.entries()].map(([key, value]) => `${key}=${value}`).join("; ")
+}
+
+function sessionIdFromCookieString(cookie: string): string {
+    const match = /(?:^|;\s*)(?:sessionid|sessionid_ss|sid_tt|sid_guard)=([^;\s]+)/i.exec(cookie)
+    return match?.[1] ?? ""
+}
+
 function extractSessionId(cookies: string[], data: JsonRecord, body: JsonRecord): string {
-    for (const cookie of cookies) {
-        const match = /(?:^|[;,]\s*)sessionid=([^;,\s]+)/i.exec(cookie)
-        if (match?.[1]) return match[1]
+    const cookieString = mergeCookieStrings(...cookies)
+    const fromCookie = sessionIdFromCookieString(cookieString)
+    if (fromCookie) return fromCookie
+    for (const key of ["sessionid", "sessionid_ss", "sid_tt", "sid_guard"]) {
+        const value = data[key] ?? body[key]
+        if (typeof value === "string" && value) return value
     }
     const auth = asRecord(data.auth ?? body.auth)
     if (typeof auth.sessionid === "string" && auth.sessionid) return auth.sessionid
-    if (typeof data.sessionid === "string" && data.sessionid) return data.sessionid
     return ""
 }
 
@@ -687,10 +708,17 @@ async function authQrcodeStatus(token: string): Promise<JsonRecord> {
         iid: PASSPORT_FIXED.iid,
     }, authQrcodeCookies.get(token) ?? "")
     const data = asRecord(response.data.data ?? response.data)
+    const mergedCookie = mergeCookieStrings(
+        authQrcodeCookies.get(token) ?? "",
+        ...response.cookies,
+    )
+    if (mergedCookie) authQrcodeCookies.set(token, mergedCookie)
     const sessionid = extractSessionId(response.cookies, data, response.data)
+    const sessionCookie = sessionid
+        ? mergeCookieStrings(mergedCookie, `sessionid=${sessionid}`)
+        : mergedCookie
     if (sessionid) {
-        const cookie = `sessionid=${sessionid}`
-        setStoredQishuiCookie(cookie)
+        setStoredQishuiCookie(sessionCookie)
     }
     return {
         ...response.data,

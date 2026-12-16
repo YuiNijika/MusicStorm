@@ -32,7 +32,7 @@ function QishuiLibraryPage() {
 
     if (detail) {
         return (
-            <div className="mx-auto w-full max-w-[1200px] space-y-4 pb-8">
+            <div className="space-y-6 pb-4">
                 <div className="flex items-center gap-3">
                     <button
                         type="button"
@@ -87,7 +87,7 @@ function QishuiLibraryPage() {
     }
 
     return (
-        <div className="mx-auto w-full max-w-[1200px] space-y-6 pb-8">
+        <div className="space-y-8 pb-4">
             <header className="flex items-center gap-3">
                 <span className="flex size-11 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,#14b8a6_16%,transparent)] text-teal-600 dark:text-teal-300">
                     <Library className="size-5" aria-hidden="true" />
@@ -132,8 +132,8 @@ function QishuiLibraryPage() {
                             <Cover
                                 src={playlist.coverUrl}
                                 alt={playlist.title}
-                                size="lg"
-                                className="aspect-square w-full rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
+                                size="xl"
+                                className="rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
                             />
                             <p className="mt-2 line-clamp-2 text-sm font-medium">
                                 {playlist.title}

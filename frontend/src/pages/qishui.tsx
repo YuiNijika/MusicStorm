@@ -69,7 +69,7 @@ function QishuiPage({ onNavigate }: QishuiPageProps) {
     const trackList = detail?.tracks ?? []
 
     return (
-        <div className="mx-auto w-full max-w-[1200px] space-y-6 pb-8">
+        <div className="space-y-8 pb-4">
             <BrandSearchHeader
                 mode="qishui"
                 title="汽水音乐"
@@ -121,7 +121,7 @@ function QishuiPage({ onNavigate }: QishuiPageProps) {
                             src={detail.playlist?.coverUrl ?? ""}
                             alt={detail.playlist?.title ?? "汽水歌单"}
                             size="lg"
-                            className="size-20 rounded-2xl"
+                            className="rounded-2xl"
                         />
                         <div className="min-w-0">
                             <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
@@ -176,8 +176,8 @@ function QishuiPage({ onNavigate }: QishuiPageProps) {
                                         <Cover
                                             src={playlist.coverUrl}
                                             alt={playlist.title}
-                                            size="lg"
-                                            className="aspect-square w-full rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
+                                            size="xl"
+                                            className="rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
                                         />
                                         <p className="mt-2 line-clamp-2 text-sm font-medium">
                                             {playlist.title}
@@ -211,8 +211,8 @@ function QishuiPage({ onNavigate }: QishuiPageProps) {
                                         <Cover
                                             src={playlist.coverUrl}
                                             alt={playlist.title}
-                                            size="lg"
-                                            className="aspect-square w-full rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
+                                            size="xl"
+                                            className="rounded-2xl transition-transform duration-300 group-hover:scale-[1.02]"
                                         />
                                         <p className="mt-2 line-clamp-2 text-sm font-medium">
                                             {playlist.title}

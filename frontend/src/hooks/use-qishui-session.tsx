@@ -63,7 +63,7 @@ function QishuiSessionProvider({ children }: { children: ReactNode }) {
                 setMyPlaylists([])
             }
         } catch {
-            qishuiLogout()
+            // 网络抖动时不主动清除刚扫码成功的登录 Cookie，避免登录态被误清
             setProfile(null)
             setMyPlaylists([])
         }
