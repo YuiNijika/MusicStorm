@@ -67,10 +67,11 @@ import { Skeleton as FeedbackSkeleton } from "@/pages/feedback/skeleton"
 
 const SettingsPage = lazy(() => import("@/pages/settings").then(m => ({ default: m.SettingsPage })))
 const QishuiPage = lazy(() => import("@/pages/qishui").then(m => ({ default: m.QishuiPage })))
+const QishuiLibraryPage = lazy(() => import("@/pages/qishui-library").then(m => ({ default: m.QishuiLibraryPage })))
+const GlobalSearchPage = lazy(() => import("@/pages/global-search").then(m => ({ default: m.GlobalSearchPage })))
 const BilibiliPage = lazy(() => import("@/pages/bilibili").then(m => ({ default: m.BilibiliPage })))
 const BilibiliUpPage = lazy(() => import("@/pages/bilibili-up").then(m => ({ default: m.BilibiliUpPage })))
 const BilibiliCollectionPage = lazy(() => import("@/pages/bilibili-collection").then(m => ({ default: m.BilibiliCollectionPage })))
-const BilibiliSearchPage = lazy(() => import("@/pages/bilibili-search").then(m => ({ default: m.BilibiliSearchPage })))
 const BilibiliLibraryPage = lazy(() => import("@/pages/bilibili-library").then(m => ({ default: m.BilibiliLibraryPage })))
 const AlbumPage = lazy(() => import("@/pages/album").then(m => ({ default: m.AlbumPage })))
 const DiscoverPage = lazy(() => import("@/pages/discover").then(m => ({ default: m.DiscoverPage })))
@@ -83,7 +84,6 @@ const PlaylistPage = lazy(() => import("@/pages/playlist").then(m => ({ default:
 const RadioPage = lazy(() => import("@/pages/radio").then(m => ({ default: m.RadioPage })))
 const RadioProgramPage = lazy(() => import("@/pages/radio-program").then(m => ({ default: m.RadioProgramPage })))
 const RadiosPage = lazy(() => import("@/pages/radios").then(m => ({ default: m.RadiosPage })))
-const SearchPage = lazy(() => import("@/pages/search").then(m => ({ default: m.SearchPage })))
 const StatsPage = lazy(() => import("@/pages/stats").then(m => ({ default: m.StatsPage })))
 const CommentsPage = lazy(() => import("@/pages/comments").then(m => ({ default: m.CommentsPage })))
 const FeedbackPage = lazy(() => import("@/pages/feedback").then(m => ({ default: m.FeedbackPage })))
@@ -173,7 +173,7 @@ function AppRoutes({
     if (route === "qishui" || (route === "home" && mode === "qishui")) {
         return (
             <Suspense fallback={<PlaylistGridSkeleton count={6} />}>
-                <QishuiPage />
+                <QishuiPage onNavigate={onNavigate} />
             </Suspense>
         )
     }
@@ -186,7 +186,11 @@ function AppRoutes({
     }
     if (route === "home") {
         return (
-            <HomePage onOpenPlaylist={openPlaylist} onOpenRadio={openRadio} />
+            <HomePage
+                onNavigate={onNavigate}
+                onOpenPlaylist={openPlaylist}
+                onOpenRadio={openRadio}
+            />
         )
     }
     if (route === "discover") {
@@ -215,6 +219,8 @@ function AppRoutes({
             <Suspense fallback={gridFallback}>
                 {mode === "bilibili" ? (
                     <BilibiliLibraryPage />
+                ) : mode === "qishui" ? (
+                    <QishuiLibraryPage />
                 ) : (
                     <LibraryPage />
                 )}
@@ -227,11 +233,7 @@ function AppRoutes({
     if (route === "search") {
         return (
             <Suspense fallback={<SearchResultsSkeleton />}>
-                {mode === "bilibili" ? (
-                    <BilibiliSearchPage />
-                ) : (
-                    <SearchPage />
-                )}
+                <GlobalSearchPage />
             </Suspense>
         )
     }

@@ -5,6 +5,7 @@ import { Cover } from "@/components/music/cover"
 import { AccountAvatar } from "@/components/bilibili/account-avatar"
 import { CardsRail } from "@/components/music/media-rail"
 import { PageTitle } from "@/components/music/page-title"
+import { HomeSearchBar } from "@/components/search/global-search-bar"
 import { Section } from "@/components/music/section"
 import { HeroRetryButton, StateHero } from "@/components/music/state-hero"
 import { TrackRow } from "@/components/music/track-row"
@@ -390,6 +391,11 @@ function BilibiliPage({ onNavigate }: BilibiliPageProps) {
                         </button>
                     </>
                 }
+            />
+
+            <HomeSearchBar
+                onNavigate={onNavigate}
+                placeholder="搜索 B 站音乐、翻唱或现场…"
             />
 
             {homeLoading || playlistLoading ? (

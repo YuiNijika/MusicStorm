@@ -55,86 +55,26 @@ export const WORKSPACE_MODULES: Record<
     WorkspaceModule[]
 > = {
     netease: [
-        {
-            id: "home",
-            label: "首页",
-            description: "推荐与精选",
-        },
-        {
-            id: "discover",
-            label: "发现",
-            description: "榜单与新碟",
-        },
-        {
-            id: "search",
-            label: "搜索",
-            description: "找歌、专辑与播客",
-        },
-        {
-            id: "local",
-            label: "本地",
-            description: "本机资料库",
-        },
-        {
-            id: "library",
-            label: "资料库",
-            description: "网易云歌单",
-        },
-        {
-            id: "radios",
-            label: "电台",
-            description: "订阅与发现",
-        },
-        {
-            id: "stats",
-            label: "统计",
-            description: "听歌时长",
-        },
+        { id: "home", label: "首页", description: "推荐与精选" },
+        { id: "search", label: "搜索", description: "全局搜索网易云音乐" },
+        { id: "local", label: "本地", description: "本机音乐资料库" },
+        { id: "library", label: "资料库", description: "网易云歌单与收藏" },
+        { id: "stats", label: "统计", description: "听歌时长与来源统计" },
     ],
     qishui: [
-        {
-            id: "qishui",
-            label: "音乐",
-            description: "推荐歌单与汽水搜索",
-        },
-        {
-            id: "local",
-            label: "本地",
-            description: "本机音乐",
-        },
-        {
-            id: "stats",
-            label: "统计",
-            description: "播放与来源",
-        },
+        { id: "qishui", label: "首页", description: "汽水推荐与歌单" },
+        { id: "search", label: "搜索", description: "全局搜索汽水音乐" },
+        { id: "local", label: "本地", description: "本机音乐资料库" },
+        { id: "library", label: "资料库", description: "汽水歌单与收藏" },
+        { id: "stats", label: "统计", description: "听歌时长与来源统计" },
     ],
     bilibili: [
- {
- id: "bilibili",
- label: "音乐",
- description: "排行、翻唱与现场",
- },
- {
- id: "search",
- label: "搜索",
- description: "查找音乐与音频",
- },
- {
- id: "library",
- label: "收藏夹",
- description: "登录账号的B站收藏夹",
- },
- {
- id: "local",
- label: "本地",
- description: "本机音乐",
- },
- {
- id: "stats",
- label: "统计",
- description: "播放与来源",
- },
- ],
+        { id: "bilibili", label: "首页", description: "B站音乐排行与现场" },
+        { id: "search", label: "搜索", description: "全局搜索哔哩哔哩音乐" },
+        { id: "local", label: "本地", description: "本机音乐资料库" },
+        { id: "library", label: "资料库", description: "B站收藏夹" },
+        { id: "stats", label: "统计", description: "听歌时长与来源统计" },
+    ],
 }
 
 export const DEFAULT_WORKSPACE_LAYOUTS: WorkspaceLayouts = {
@@ -202,13 +142,19 @@ function normalizeLayout(
             items.push({ ...fallback })
         }
     }
-    if (!items.some((item) => item.visible)) {
-        const first = items[0] ?? defaults[0]
+    // 统一各模式侧栏顺序：首页 → 搜索 → 本地 → 资料库 → 统计，
+    // 旧版本保存的自定义顺序按新默认顺序归一，仅保留显示/隐藏状态
+    const ordered = defaults.map((fallback) => {
+        const existing = items.find((item) => item.id === fallback.id)
+        return existing ?? { ...fallback, visible: true }
+    })
+    if (!ordered.some((item) => item.visible)) {
+        const first = ordered[0]
         if (first) {
             first.visible = true
         }
     }
-    return items
+    return ordered
 }
 
 function readFrontendMode(): FrontendMode {

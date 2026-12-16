@@ -15,6 +15,7 @@ import {
     useRailApi,
 } from "@/components/music/media-rail"
 import { PageTitle } from "@/components/music/page-title"
+import { HomeSearchBar } from "@/components/search/global-search-bar"
 import { Section } from "@/components/music/section"
 import { HeroRetryButton, StateHero } from "@/components/music/state-hero"
 import { TrackRow } from "@/components/music/track-row"
@@ -33,6 +34,7 @@ import type { Playlist, Radio, Track } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type HomePageProps = {
+    onNavigate?: (route: import("@/lib/routes").AppRoute) => void
     onOpenPlaylist: (playlistId: string) => void
     onOpenRadio: (radioId: string) => void
 }
@@ -51,7 +53,7 @@ function splitIntoColumns<T>(items: T[], columns: number): T[][] {
     )
 }
 
-function HomePage({ onOpenPlaylist, onOpenRadio }: HomePageProps) {
+function HomePage({ onNavigate, onOpenPlaylist, onOpenRadio }: HomePageProps) {
     const { playOrToggle, playTrack, currentTrack, isPlaying } = usePlayer()
     const { ready, loggedIn, profile } = useNeteaseSession()
     const {
@@ -262,6 +264,11 @@ function HomePage({ onOpenPlaylist, onOpenRadio }: HomePageProps) {
                         ? `${greeting}，${profile.nickname}`
                         : `${greeting} · 发现今日好音乐`
                 }
+            />
+
+            <HomeSearchBar
+                onNavigate={onNavigate}
+                placeholder="搜索网易云歌曲、歌手、专辑或歌单…"
             />
 
             {featured && playlistStatus === "ready" ? (

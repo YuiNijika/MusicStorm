@@ -159,6 +159,30 @@ add_executable(
     app_window.cpp
     web_content.cpp
 )
+# CMAKE_DEPENDS_USE_COMPILER=OFF 时头文件改动不会自动触发重编译，
+# 显式声明插件头与拆分模块头的对象依赖，保证命令处理器更新能进入新产物
+set_source_files_properties(
+    main.cpp
+    PROPERTIES
+        OBJECT_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/musicstorm_plugin.h;${CMAKE_CURRENT_SOURCE_DIR}/app_options.h;${CMAKE_CURRENT_SOURCE_DIR}/app_window.h;${CMAKE_CURRENT_SOURCE_DIR}/web_content.h"
+)
+set_source_files_properties(
+    app_options.cpp
+    PROPERTIES OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/app_options.h"
+)
+set_source_files_properties(
+    app_window.cpp
+    PROPERTIES
+        OBJECT_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/app_window.h;${CMAKE_CURRENT_SOURCE_DIR}/app_options.h"
+)
+set_source_files_properties(
+    web_content.cpp
+    PROPERTIES
+        OBJECT_DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/web_content.h;${CMAKE_CURRENT_SOURCE_DIR}/app_options.h"
+)
 if(MSVC)
     target_compile_options(kasumi_app PRIVATE /utf-8)
 endif()
