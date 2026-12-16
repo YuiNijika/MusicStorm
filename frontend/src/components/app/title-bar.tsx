@@ -17,6 +17,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { ContentWidthControl } from "@/components/app/content-width-control"
 import { useAppUpdate } from "@/hooks/use-app-update"
 import { useWindowControls } from "@/hooks/use-window-controls"
 import {
@@ -337,6 +338,17 @@ function TitleBar({
                                     </label>
                                 </div>
                             </DropdownMenuGroup>
+                                                    <DropdownMenuSeparator />
+
+                            <DropdownMenuGroup>
+                                <DropdownMenuLabel className="text-[11px] text-muted-foreground">
+                                    内容宽度
+                                </DropdownMenuLabel>
+                                <div className="px-1 pb-1.5">
+                                    <ContentWidthControl compact />
+                                </div>
+                            </DropdownMenuGroup>
+
                         </DropdownMenuContent>
                     </DropdownMenu>
 
@@ -507,5 +519,5 @@ function WindowAction({
     )
 }
 
-export { TitleBar }
+export { TitleBar, TrafficLight, WindowAction }
 export type { TitleBarStyle }

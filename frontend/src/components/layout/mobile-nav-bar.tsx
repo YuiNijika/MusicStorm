@@ -47,6 +47,7 @@ import { useNeteaseSessionSafe } from "@/hooks/use-netease-session"
 import { useOpenAuthOnExpiry } from "@/hooks/use-open-auth-on-expiry"
 import { openNeteaseRegister } from "@/lib/netease/open-register"
 import { ModeSwitch } from "@/components/layout/mode-switch"
+import { ContentWidthControl } from "@/components/app/content-width-control"
 import { AccountMenu as BilibiliAccountMenu } from "@/components/bilibili/account-menu"
 import { QishuiAccountMenu } from "@/components/qishui/account-menu"
 import {
@@ -372,6 +373,17 @@ function MobileNavBar({ activeRoute, onNavigate, showActive = true }: MobileNavB
                                     </label>
                                 </div>
                             </DropdownMenuGroup>
+                                                    <DropdownMenuSeparator />
+
+                            <DropdownMenuGroup>
+                                <DropdownMenuLabel className="text-[11px] text-muted-foreground">
+                                    内容宽度
+                                </DropdownMenuLabel>
+                                <div className="px-1 pb-1.5">
+                                    <ContentWidthControl compact />
+                                </div>
+                            </DropdownMenuGroup>
+
                         </DropdownMenuContent>
                     </DropdownMenu>
 

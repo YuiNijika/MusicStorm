@@ -226,7 +226,7 @@ function AppShell({
                 </div>
             </div>
 
-            <FullPlayer open={fullPlayerOpen} onClose={() => setFullPlayerOpen(false)} />
+            <FullPlayer open={fullPlayerOpen} titleBarStyle={titleBarStyle} onClose={() => setFullPlayerOpen(false)} />
             <CloseConfirmDialog
                 open={askOpen}
                 onConfirm={(action, noAsk) => void confirmClose(action, noAsk)}

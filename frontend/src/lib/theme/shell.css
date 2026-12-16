@@ -832,3 +832,55 @@ html.glass-disabled {
 html.dark .app-mode-trigger[data-mode="qishui"] {
     color: #5eead4;
 }
+
+/* ---------- 内容宽度：全宽 / 半宽 / 窄 / 自定义 ---------- */
+
+html[data-content-width="full"] .app-stage-inner {
+    width: 100%;
+    max-width: none;
+    padding: 20px;
+}
+
+html[data-content-width="half"] .app-stage-inner {
+    width: 50%;
+    max-width: none;
+    min-width: 0;
+    padding: 20px;
+    margin-right: auto;
+    margin-left: auto;
+}
+
+html[data-content-width="narrow"] .app-stage-inner {
+    width: 100%;
+    max-width: 760px;
+    padding: 20px;
+    margin-right: auto;
+    margin-left: auto;
+}
+
+html[data-content-width="custom"] .app-stage-inner {
+    width: 100%;
+    max-width: var(--content-custom-width, 1200px);
+    padding: 20px;
+    margin-right: auto;
+    margin-left: auto;
+}
+
+@media (max-width: 900px) {
+    html[data-content-width="half"] .app-stage-inner {
+        width: 100%;
+    }
+}
+
+@media (max-width: 767px) {
+    html[data-content-width] .app-stage-inner {
+        width: 100%;
+        max-width: none;
+        min-width: 0;
+        padding: 16px 16px 32px;
+    }
+
+    html[data-content-width="full"] .app-stage-inner {
+        padding: 20px;
+    }
+}

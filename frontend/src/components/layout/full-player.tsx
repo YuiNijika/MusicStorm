@@ -21,6 +21,7 @@ import {
 } from "lucide-react"
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react"
 
+import { TrafficLight, WindowAction } from "@/components/app/title-bar"
 import { Cover } from "@/components/music/cover"
 import { EqEditor } from "@/components/music/eq-editor"
 import { LyricsSkeleton } from "@/components/music/loading-skeletons"
@@ -87,12 +88,14 @@ import {
     type PointerSample,
 } from "@/lib/motion/gesture-spring"
 import { isAndroid, isTauriRuntime } from "@/lib/platform"
+import { isWebMode } from "@/lib/web-mode"
 import { isShareableTrack } from "@/lib/share/share"
 import type { MusicSource } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 type FullPlayerProps = {
     open: boolean
+    titleBarStyle?: "mac" | "windows"
     onClose: () => void
 }
 
@@ -121,7 +124,7 @@ const VELOCITY_SCALE = 1000
 const MOMENTUM_DECELERATION = 0.998
 const PAGE_WIDTH_SCALE = 1000
 
-function FullPlayer({ open, onClose }: FullPlayerProps) {
+function FullPlayer({ open, titleBarStyle = "mac", onClose }: FullPlayerProps) {
     const {
         currentTrack,
         isPlaying,
@@ -140,11 +143,15 @@ function FullPlayer({ open, onClose }: FullPlayerProps) {
         cyclePlayMode,
         reloadCurrent,
     } = usePlayer()
-    const { startDragging } = useWindowControls()
+    const { isMaximized, minimize, toggleMaximize, close, startDragging } =
+        useWindowControls()
     const { loggedIn } = useNeteaseSession()
     const { isTrackLiked, toggleTrackLiked } = useLiked()
     const { openArtist, openAlbum, openComments } = useMusicNavigation()
     const isMobile = useIsMobile()
+    const webMode = isWebMode()
+    const canUseWindowControls = !webMode && !isMobile
+    const isMacWindowStyle = titleBarStyle === "mac"
 
     const [qualityBr, setQualityBr] = useState<QualityBr>(() => getNeteaseQualityBr())
     const [layout, setLayout] = useState<FullPlayerLayout>(() => getFullPlayerLayout())
@@ -826,23 +833,37 @@ function FullPlayer({ open, onClose }: FullPlayerProps) {
                             startDragging(event)
                         }}
                     >
-                        <div className="flex flex-1 justify-start">
-                            <button
-                                type="button"
-                                onClick={onClose}
-                                onPointerDown={(event) => event.stopPropagation()}
-                                className={cn(
-                                    // 移动端触控目标放大到 40px
-                                    "flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5",
-                                    "max-md:h-10",
-                                    "text-[13px] font-medium text-foreground/70",
-                                    "transition-[color,background-color,transform] hover:bg-[var(--surface-fill)] hover:text-foreground",
-                                    "active:scale-[0.97] active:duration-[var(--duration-press)]",
-                                )}
-                            >
-                                <ChevronDown className="size-4" />
-                                收起
-                            </button>
+                        <div className="flex flex-1 items-center justify-start">
+                            {isMacWindowStyle ? (
+                                canUseWindowControls ? (
+                                    <div className="flex items-center gap-2.5 pl-1">
+                                        <TrafficLight tone="close" title="关闭" onClick={close} />
+                                        <TrafficLight tone="minimize" title="最小化" onClick={minimize} />
+                                        <TrafficLight
+                                            tone="maximize"
+                                            title={isMaximized ? "还原" : "最大化"}
+                                            onClick={toggleMaximize}
+                                        />
+                                    </div>
+                                ) : null
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={onClose}
+                                    onPointerDown={(event) => event.stopPropagation()}
+                                    className={cn(
+                                        // 移动端触控目标放大到 40px
+                                        "flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5",
+                                        "max-md:h-10",
+                                        "text-[13px] font-medium text-foreground/70",
+                                        "transition-[color,background-color,transform] hover:bg-[var(--surface-fill)] hover:text-foreground",
+                                        "active:scale-[0.97] active:duration-[var(--duration-press)]",
+                                    )}
+                                >
+                                    <ChevronDown className="size-4" />
+                                    收起
+                                </button>
+                            )}
                         </div>
 
                         <div className="flex flex-1 justify-center">
@@ -883,7 +904,50 @@ function FullPlayer({ open, onClose }: FullPlayerProps) {
                             </DropdownMenu>
                         </div>
 
-                        <div className="flex flex-1 justify-end" aria-hidden />
+                        <div className="flex flex-1 items-center justify-end">
+                            {isMacWindowStyle ? (
+                                <button
+                                    type="button"
+                                    onClick={onClose}
+                                    onPointerDown={(event) => event.stopPropagation()}
+                                    className={cn(
+                                        "flex h-8 cursor-pointer items-center gap-1 rounded-full px-2.5",
+                                        "max-md:h-10",
+                                        "text-[13px] font-medium text-foreground/70",
+                                        "transition-[color,background-color,transform] hover:bg-[var(--surface-fill)] hover:text-foreground",
+                                        "active:scale-[0.97] active:duration-[var(--duration-press)]",
+                                    )}
+                                >
+                                    <ChevronDown className="size-4" />
+                                    收起
+                                </button>
+                            ) : canUseWindowControls ? (
+                                <div className="app-window-controls">
+                                    <WindowAction title="最小化" onClick={minimize}>
+                                        <span className="block h-px w-3 bg-current" />
+                                    </WindowAction>
+                                    <WindowAction
+                                        title={isMaximized ? "还原" : "最大化"}
+                                        onClick={toggleMaximize}
+                                    >
+                                        {isMaximized ? (
+                                            <span className="relative block size-3.5">
+                                                <span className="absolute top-0 right-0 size-[10px] border border-current" />
+                                                <span className="absolute bottom-0 left-0 size-[10px] border border-current" />
+                                            </span>
+                                        ) : (
+                                            <span className="block size-3 border border-current" />
+                                        )}
+                                    </WindowAction>
+                                    <WindowAction title="关闭" onClick={close} danger>
+                                        <span className="relative block size-3.5">
+                                            <span className="absolute top-1/2 left-1/2 h-px w-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-current" />
+                                            <span className="absolute top-1/2 left-1/2 h-px w-3.5 -translate-x-1/2 -translate-y-1/2 -rotate-45 bg-current" />
+                                        </span>
+                                    </WindowAction>
+                                </div>
+                            ) : null}
+                        </div>
                     </div>
 
                     <div

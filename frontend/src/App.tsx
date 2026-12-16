@@ -24,6 +24,7 @@ import { isWebMode } from "@/lib/web-mode"
 import { isAndroid } from "@/lib/platform"
 import { runRouteTransition } from "@/lib/app/route-transition"
 import { readFrontendMode } from "@/lib/frontend-mode"
+import { applyContentWidthToDom, readContentWidthPrefs } from "@/lib/appearance/content-width"
 import { reextractLocalCovers } from "@/lib/local/import-folder"
 import {
     PERFORMANCE_MODE_EVENT,
@@ -287,6 +288,10 @@ function App() {
 
     useApiCacheAutoPurge()
     useDevtoolsShortcut()
+
+    useEffect(() => {
+        applyContentWidthToDom(readContentWidthPrefs())
+    }, [])
 
     useEffect(() => {
         // 桌面端按用户设置的封面缓存阈值清理一次，覆盖 Rust 侧默认值；

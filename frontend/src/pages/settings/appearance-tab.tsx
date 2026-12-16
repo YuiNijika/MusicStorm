@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { Image as ImageIcon, ImagePlus, Trash2 } from "lucide-react"
 
 import { useTheme } from "@/components/app/theme-provider"
+import { ContentWidthControl } from "@/components/app/content-width-control"
 import type { TitleBarStyle } from "@/components/app/title-bar"
 import { useLibraryLayout } from "@/hooks/use-library-layout"
 import {
@@ -591,6 +592,14 @@ function AppearanceTab({
                             }}
                         />
                     </label>
+                </SettingsGroup>
+
+                <SettingsGroup
+                    className="lg:col-span-2"
+                    title="内容宽度"
+                    description="主内容区域宽度：全宽占满主内容并保留四边 20px 边距"
+                >
+                    <ContentWidthControl />
                 </SettingsGroup>
 
                 <SettingsGroup title="界面布局" description="标题栏、侧栏、资料库与通知">
