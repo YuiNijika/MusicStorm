@@ -176,6 +176,7 @@ public:
     ) override;
     std::optional<std::string> TakePendingDeepLink() override;
     bool OpenDevtools(bool enabled) override;
+    void SetDevtoolsHandler(std::function<bool(bool)> handler);
     bool DispatchSystemMessage(
         unsigned int message,
         std::uintptr_t wparam
@@ -360,6 +361,7 @@ private:
     bool audio_playing_ = false;
     bool tray_visible_ = false;
     bool devtools_open_ = false;
+    std::function<bool(bool)> devtools_handler_;
     void* single_instance_mutex_ = nullptr;
     std::function<void(const std::string&, const std::string&)> event_dispatcher_;
     std::uint64_t next_capability_id_ = 1;
