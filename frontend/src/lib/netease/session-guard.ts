@@ -34,6 +34,11 @@ function inLoginGrace(): boolean {
     return at > 0 && Date.now() - at < LOGIN_GRACE_MS
 }
 
+/** 登录成功后的静默期：刚写入的新凭证不应被旧请求/延迟响应判失效 */
+function isInLoginGrace(): boolean {
+    return inLoginGrace()
+}
+
 function isExpiredError(error: unknown): boolean {
     const message = error instanceof Error ? error.message : String(error)
     return (
@@ -126,4 +131,4 @@ export async function guardNetEaseSession(): Promise<void> {
     await checkInFlight
 }
 
-export { isExpiredError }
+export { inLoginGrace, isExpiredError, isInLoginGrace }

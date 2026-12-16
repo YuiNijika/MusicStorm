@@ -128,12 +128,16 @@ async function resolvePlayableUrl(track: Track): Promise<ResolvePlayableResult> 
             if (fallback) {
                 try {
                     const audio = await resolveBilibiliAudio(fallback)
+                    const fallbackUrl = audio.path
+                        ? convertFileSrc(audio.path)
+                        : (audio.url ?? "")
+                    if (!fallbackUrl) {
+                        throw new Error("备用音源没有可用地址")
+                    }
                     return {
                         ok: true,
- url: audio.path
- ? convertFileSrc(audio.path)
- : audio.url ?? "",
- filePath: audio.path,
+                        url: fallbackUrl,
+                        filePath: audio.path,
                         track: {
                             ...track,
                             bvid: audio.track.bvid,
@@ -165,12 +169,16 @@ async function resolvePlayableUrl(track: Track): Promise<ResolvePlayableResult> 
     if (track.source === "bilibili") {
         try {
             const resolved = await resolveBilibiliAudio(track)
+            const resolvedUrl = resolved.path
+                ? convertFileSrc(resolved.path)
+                : (resolved.url ?? "")
+            if (!resolvedUrl) {
+                return { ok: false, reason: "哔哩哔哩音频地址为空" }
+            }
             return {
                 ok: true,
- url: resolved.path
- ? convertFileSrc(resolved.path)
- : resolved.url ?? "",
- filePath: resolved.path,
+                url: resolvedUrl,
+                filePath: resolved.path,
                 track: resolved.track,
             }
         } catch (error) {

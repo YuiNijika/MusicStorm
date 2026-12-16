@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core"
 
 import { upgradeNeteaseUrls } from "@/lib/music/upgrade-url"
 import { getNeteaseCookieParam } from "@/lib/netease/auth-cookie"
+import { parseJsonBody } from "@/lib/netease/json"
 import {
     buildAnonymousUsername,
     cookieHeader,
@@ -368,15 +369,15 @@ function parseProxyBody<T>(path: string, response: ProxyResponse): T {
 
     let parsed: unknown
     try {
-        // 网易云封面仍是 http 地址，macOS WKWebView 会按 ATS 拒绝，统一升级后再透传
-        parsed = upgradeNeteaseUrls(JSON.parse(response.body || "{}"))
-    } catch {
-        const snippet = response.body.slice(0, 80)
-        throw new Error(
-            snippet
-                ? `内置 API 响应不是 JSON: ${snippet}`
-                : "内置 API 响应不是 JSON",
+        // 网易云封面仍是 http 地址，macOS WKWebView 会按 ATS 拒绝，统一升级后再透传。
+        // 响应体可能带 BOM / 前置 warning / 尾部 NUL，交由统一解析器截取 JSON 段
+        parsed = upgradeNeteaseUrls(
+            parseJsonBody<unknown>(response.body, "内置 API"),
         )
+    } catch (error) {
+        throw error instanceof Error
+            ? error
+            : new Error("内置 API 响应不是 JSON")
     }
 
     if (
@@ -441,18 +442,46 @@ async function nativeHttpRequest(input: {
     cookie?: string
     userAgent?: string
     referer?: string
+    realIp?: string
 }): Promise<NativeHttpResult> {
     if (!isTauriRuntime()) {
         throw new Error("宿主 HTTP 代理仅在桌面应用中可用")
     }
-    return invoke<NativeHttpResult>("netease_http_request", {
-        url: input.url,
-        method: input.method ?? "GET",
-        body: input.body ?? "",
-        cookie: input.cookie ?? "",
-        userAgent: input.userAgent ?? null,
-        referer: input.referer ?? null,
-    })
+    const method = input.method ?? "GET"
+    const realIp = input.realIp?.trim() ?? ""
+    try {
+        return await invoke<NativeHttpResult>("netease_http_request", {
+            url: input.url,
+            method,
+            body: input.body ?? "",
+            cookie: input.cookie ?? "",
+            userAgent: input.userAgent ?? null,
+            referer: input.referer ?? null,
+            // 仅显式提供时才注入伪造 IP；登录链路要求用真实出口 IP
+            ...(realIp ? { realIp } : {}),
+        })
+    } catch (error) {
+        // 宿主未实现通用代理（旧版插件）时退回 fetch：
+        // 外部源允许跨域时请求仍可发出，且浏览器模式下 F12 网络面板可见
+        const message = error instanceof Error ? error.message : String(error)
+        if (!/NOT_SUPPORTED|not implemented|is unavailable|not supported/i.test(message)) {
+            throw error
+        }
+        console.warn("[netease] 宿主不支持通用代理，退回 fetch", message)
+        const response = await fetch(input.url, {
+            method,
+            headers: input.body
+                ? { "Content-Type": "application/x-www-form-urlencoded" }
+                : undefined,
+            body: input.body || undefined,
+            credentials: "omit",
+        })
+        return {
+            status: response.status,
+            body: await response.text(),
+            cookies: [],
+        }
+    }
 }
 
 export { isTauriRuntime, nativeHttpRequest, nativeNeteaseRequest }

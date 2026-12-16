@@ -144,6 +144,102 @@ function clearAnonymousSession(): void {
     removeLocal(MUSIC_A_KEY)
 }
 
+const IDENTITY_SCHEMA_KEY = "netease-identity-schema"
+const LEGACY_DEVICE_ID_KEYS = [
+    "netease-device-id",
+    "netease-anon-device-id",
+    "musicstorm-netease-device-id",
+]
+const IDENTITY_KEYS = [
+    DEVICE_ID_KEY,
+    NMTID_KEY,
+    WNMCID_KEY,
+    NTES_NUID_KEY,
+    "netease-ntes-nnid",
+    "netease-ntes-nuid",
+    "netease-anon-device-id",
+    "musicstorm-netease-device-id",
+    "musicstorm-netease-active-uid",
+]
+
+/**
+ * 轮换设备/游客身份：
+ * - 旧 deviceId 被网易云风控标记后，二维码确认会从 802 掉到 800；
+ * - 同时清掉绑定旧设备的游客/会话 cookie，避免旧 MUSIC_A/NMTID 继续串入请求；
+ * - 同步清理 document.cookie，防止 getCookie 回退读到缓存里的旧凭证。
+ */
+function rotateDeviceIdentity(): string {
+    if (typeof window === "undefined") {
+        return ""
+    }
+    const cookieKeys: string[] = []
+    try {
+        for (let index = 0; index < window.localStorage.length; index += 1) {
+            const key = window.localStorage.key(index)
+            if (key?.startsWith("cookie-")) {
+                cookieKeys.push(key)
+            }
+        }
+    } catch {
+        // localStorage 不可用时下面仍会清理已知键
+    }
+    for (const key of [...IDENTITY_KEYS, ...cookieKeys]) {
+        removeLocal(key)
+    }
+    if (typeof document !== "undefined") {
+        for (const storageKey of cookieKeys) {
+            const name = storageKey.slice("cookie-".length)
+            if (!name) {
+                continue
+            }
+            try {
+                document.cookie = `${name}=; Max-Age=0; path=/`
+            } catch {
+                // 清除失败不影响后续 localStorage 重建
+            }
+        }
+    }
+    const next = generateDeviceId()
+    writeLocal(DEVICE_ID_KEY, next)
+    try {
+        window.localStorage.setItem(IDENTITY_SCHEMA_KEY, "2")
+    } catch {
+        // 记录迁移版本失败不阻塞登录
+    }
+    return next
+}
+
+/** 首次升级到新身份体系时执行一次指纹轮换，修复历史遗留的失效 deviceId */
+function migrateDeviceIdentityForQr(): boolean {
+    if (typeof window === "undefined") {
+        return false
+    }
+    try {
+        if (window.localStorage.getItem(IDENTITY_SCHEMA_KEY) === "2") {
+            return false
+        }
+    } catch {
+        return false
+    }
+    // 老版本遗留了 deviceId 才需要轮换；全新环境直接标记版本并生成新指纹
+    const hadExistingIdentity = IDENTITY_KEYS.some((key) => Boolean(readLocal(key))) ||
+        LEGACY_DEVICE_ID_KEYS.some((key) => Boolean(readLocal(key)))
+    const next = generateDeviceId()
+    writeLocal(DEVICE_ID_KEY, next)
+    if (hadExistingIdentity) {
+        // 复用轮换逻辑清掉旧凭证，但保留刚生成的新 deviceId
+        const generated = next
+        rotateDeviceIdentity()
+        writeLocal(DEVICE_ID_KEY, generated)
+    }
+    try {
+        window.localStorage.setItem(IDENTITY_SCHEMA_KEY, "2")
+    } catch {
+        // ignore
+    }
+    return hadExistingIdentity
+}
+
 // 对齐 processCookieObject；登录路径不加 NMTID
 function ensureDeviceCookies(
     jar: Record<string, string>,
@@ -236,6 +332,7 @@ function eapiHeaderCookie(header: Record<string, string>): string {
 }
 
 export {
+    IDENTITY_SCHEMA_KEY,
     buildAnonymousUsername,
     clearAnonymousSession,
     cookieHeader,
@@ -245,7 +342,9 @@ export {
     ensureDeviceCookies,
     getOrCreateDeviceId,
     getStoredMusicA,
+    migrateDeviceIdentityForQr,
     PC_APPVER,
+    rotateDeviceIdentity,
     storeCsrf,
     storeMusicA,
 }

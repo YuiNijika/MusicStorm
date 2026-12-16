@@ -1,0 +1,12 @@
+[package]
+name = "ksm_http_bridge"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "ksm_http_bridge"
+crate-type = ["staticlib"]
+
+[dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+serde_json = "1"

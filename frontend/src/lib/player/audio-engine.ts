@@ -30,7 +30,9 @@ const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000]
 function createHtml5Engine(handlers: AudioEngineHandlers = {}): AudioEngine {
     const MEDIA_READY_TIMEOUT_MS = 15_000
     const audio = new Audio()
-    audio.preload = "metadata"
+    // 远程流必须让浏览器主动缓冲到可播：preload=metadata 时 canplay/HAVE_FUTURE_DATA
+    // 可能一直不触发，play() 会卡在等待可播事件上导致进度停在 0
+    audio.preload = "auto"
     audio.setAttribute("playsinline", "")
     // 移动端（Android WebView / iOS WKWebView）需要允许内联播放，
     // 否则 play() 会被系统拦截仅允许全屏
@@ -89,6 +91,14 @@ function createHtml5Engine(handlers: AudioEngineHandlers = {}): AudioEngine {
         filters[filters.length - 1]!.connect(context.destination)
         eqContext = context
         eqFilters = filters
+    }
+
+    // 浏览器自动播放策略下 AudioContext 可能以 suspended 启动，
+    // 不 resume 时接到 graph 的媒体元素会没有输出/进度不推进
+    const resumeEqGraph = () => {
+        if (eqContext?.state === "suspended") {
+            void eqContext.resume().catch(() => {})
+        }
     }
 
     const onCanPlay = () => {
@@ -182,6 +192,7 @@ function createHtml5Engine(handlers: AudioEngineHandlers = {}): AudioEngine {
             audio.playbackRate = currentRate
         },
         async play() {
+            resumeEqGraph()
             // 移动端 WebView 中，load() 尚未完成时 play() 会抛 AbortError。
             // 等待 canplay 事件确认媒体可播后再调用 play()。
             if (audio.readyState < HTMLMediaElement.HAVE_FUTURE_DATA && !readyPromise) {
@@ -269,6 +280,7 @@ function createHtml5Engine(handlers: AudioEngineHandlers = {}): AudioEngine {
                 return
             }
             ensureEqGraph()
+            resumeEqGraph()
             for (let i = 0; i < eqFilters.length; i += 1) {
                 eqFilters[i]!.gain.value = gains[i] ?? 0
             }

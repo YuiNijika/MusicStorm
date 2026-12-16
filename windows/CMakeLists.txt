@@ -333,7 +333,49 @@ else()
     endif()
 endif()
 
-target_link_libraries(kasumi_app PRIVATE Kasumi::kasumi_windows_bridge)
+# 网易云 HTTP 后端：与 Tauri2 相同的 reqwest + rustls 客户端，
+# 替代宿主 WinHTTP(Schannel)，避免 eapi 登录被 163 风控降级/标记设备。
+find_program(KASUMI_CARGO_EXECUTABLE NAMES cargo cargo.exe)
+if(NOT KASUMI_CARGO_EXECUTABLE)
+    if(EXISTS "$ENV{USERPROFILE}/.cargo/bin/cargo.exe")
+        set(KASUMI_CARGO_EXECUTABLE "$ENV{USERPROFILE}/.cargo/bin/cargo.exe")
+    else()
+        message(FATAL_ERROR "cargo is required to build the Windows NetEase HTTP bridge.")
+    endif()
+endif()
+set(KSM_HTTP_BRIDGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/http_bridge")
+set(KSM_HTTP_BRIDGE_LIB "${KSM_HTTP_BRIDGE_DIR}/target/release/ksm_http_bridge.lib")
+add_custom_command(
+    OUTPUT "${KSM_HTTP_BRIDGE_LIB}"
+    COMMAND "${KASUMI_CARGO_EXECUTABLE}" build --release --locked
+        --manifest-path "${KSM_HTTP_BRIDGE_DIR}/Cargo.toml"
+    DEPENDS
+        "${KSM_HTTP_BRIDGE_DIR}/Cargo.toml"
+        "${KSM_HTTP_BRIDGE_DIR}/Cargo.lock"
+        "${KSM_HTTP_BRIDGE_DIR}/src/lib.rs"
+    WORKING_DIRECTORY "${KSM_HTTP_BRIDGE_DIR}"
+    COMMENT "Building Rust NetEase HTTP bridge (reqwest/rustls)"
+    VERBATIM
+)
+add_custom_target(ksm_http_bridge_build DEPENDS "${KSM_HTTP_BRIDGE_LIB}")
+add_library(ksm_http_bridge STATIC IMPORTED GLOBAL)
+set_target_properties(
+    ksm_http_bridge
+    PROPERTIES IMPORTED_LOCATION "${KSM_HTTP_BRIDGE_LIB}"
+)
+add_dependencies(ksm_http_bridge ksm_http_bridge_build)
+target_link_libraries(
+    kasumi_app
+    PRIVATE
+        Kasumi::kasumi_windows_bridge
+        ksm_http_bridge
+        bcrypt
+        advapi32
+        ntdll
+        userenv
+        ws2_32
+        dbghelp
+)
 
 include(CTest)
 if(BUILD_TESTING)

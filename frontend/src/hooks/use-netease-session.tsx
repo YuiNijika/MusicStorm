@@ -29,7 +29,10 @@ import {
     fetchUserAccount,
     type NeteaseProfile,
 } from "@/lib/netease/user"
-import { NETEASE_LOGIN_REQUIRED_EVENT } from "@/lib/netease/session-guard"
+import {
+    isInLoginGrace,
+    NETEASE_LOGIN_REQUIRED_EVENT,
+} from "@/lib/netease/session-guard"
 import { notifyError, notifySuccess } from "@/lib/notify"
 
 type SessionState = {
@@ -169,8 +172,8 @@ function NeteaseSessionProvider({ children }: { children: ReactNode }) {
             if (!isCurrent()) {
                 return null
             }
-            if (isSessionExpiredError(error)) {
-                // 网易云明确返回「需要登录」：清掉失效凭证，避免僵死登录态
+            if (isSessionExpiredError(error) && !isInLoginGrace()) {
+                // 网易云明确返回「需要登录」且不在登录静默期：清掉失效凭证，避免僵死登录态
                 clearNeteaseSession()
                 commit({
                     ready: true,
@@ -180,6 +183,33 @@ function NeteaseSessionProvider({ children }: { children: ReactNode }) {
                     accounts: listNeteaseAccounts(),
                     activeUserId: null,
                 })
+                return null
+            }
+            // 刚写入新 MUSIC_U 的静默期内：旧请求晚到的 301/「需要登录」不能清掉新凭证，
+            // 保留登录态并用缓存资料兜底，稍后自动重试资料接口
+            if (isSessionExpiredError(error)) {
+                const cached =
+                    activeUserId != null
+                        ? listNeteaseAccounts().find(
+                              (account) => account.userId === activeUserId,
+                          )
+                        : null
+                commit({
+                    ready: true,
+                    loggedIn: isNeteaseLoggedIn(),
+                    profile: cached
+                        ? {
+                              userId: cached.userId,
+                              nickname: cached.nickname,
+                              avatarUrl: cached.avatarUrl,
+                              vipType: cached.vipType ?? 0,
+                          }
+                        : stateRef.current.profile,
+                    error: "账号资料同步延迟，稍后自动重试",
+                    accounts: listNeteaseAccounts(),
+                    activeUserId,
+                })
+                scheduleRetry()
                 return null
             }
             commit({

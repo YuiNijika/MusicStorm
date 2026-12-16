@@ -80,7 +80,8 @@ async function fetchUserAccount(): Promise<NeteaseProfile | null> {
     if (!profile?.userId) {
         return null
     }
-    const csrf = data.cookie?.match(/(?:^|[;,]\s*)(__csrf=[^;,\s]+)/)?.[1]
+    // cookie 串可能由宿主以 `;;` 拼接或带属性，允许任意分隔符/空白后紧跟 __csrf
+    const csrf = data.cookie?.match(/(?:^|[;,\s])(__csrf=[^;,\s]+)/)?.[1]
     if (csrf && musicU && musicU === getCookie("MUSIC_U")) {
         setCookiesFromApi(csrf)
     }

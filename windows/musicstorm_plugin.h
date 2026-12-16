@@ -25,6 +25,20 @@
 
 #pragma comment(lib, "bcrypt.lib")
 
+extern "C" {
+char* ksm_http_request(
+    const char* method,
+    const char* url,
+    const char* body,
+    const char* cookie,
+    const char* user_agent,
+    const char* referer,
+    const char* origin,
+    const char* real_ip
+);
+void ksm_http_free(char* pointer);
+}
+
 namespace {
 
 using Json = nlohmann::json;
@@ -1655,9 +1669,10 @@ inline Json MusicStormPlugin::Dispatch(
         return Json{{"path", path}, {"reused", false}};
     }
     if (name == "netease_http_post" || name == "netease_http_request") {
-        // netease_http_request 是通用版本：支持 GET，并放行官方外部 API 域；
-        // 桌面端 webview 的 fetch 受 CORS 限制（api.miomoe.cn 不回 ACAO），
-        // 外部源只能经宿主代理发出去
+        // 网易云 / 外部 API 走与 Tauri2 一致的 reqwest(rustls) 后端，
+        // 不再使用宿主 WinHTTP(Schannel)：后者在 163 eapi 风控链路上
+        // 会出现 803 不签发 MUSIC_U、设备指纹被标记后扫码确认返回 800。
+        // netease_http_request 是通用版本：支持 GET 与外部 API 域。
         const bool generic = name == "netease_http_request";
         const std::string url = Trimmed(RequiredString(payload, "url"));
         const bool allowed =
@@ -1672,107 +1687,75 @@ inline Json MusicStormPlugin::Dispatch(
                 "The Netease request host is not allowed."
             );
         }
-        if (!context.host_services) {
+        std::string method = generic
+            ? Trimmed(StringField(payload, "method"))
+            : "POST";
+        if (method.empty()) {
+            method = "POST";
+        }
+        if (method != "GET" && method != "POST") {
             throw KSMHostException(
-                "NOT_SUPPORTED",
-                "The HTTP service is not configured."
+                "INVALID_ARGS",
+                "The Netease request method is not supported."
             );
         }
-        std::vector<KSMHttpHeader> headers = {
-            {"Content-Type", "application/x-www-form-urlencoded"}
-        };
+        const std::string body =
+            method == "GET" ? std::string() : StringField(payload, "body");
+        const std::string cookie = StringField(payload, "cookie");
         const std::string userAgent = StringField(payload, "userAgent");
         const std::string referer = StringField(payload, "referer");
         const std::string origin = StringField(payload, "origin");
-        if (!origin.empty()) {
-            headers.push_back({"Origin", origin});
-        }
-        const std::string cookie = StringField(payload, "cookie");
         const std::string realIp = StringField(payload, "realIp");
-        if (!realIp.empty()) {
-            headers.push_back({"X-Real-IP", realIp});
-            headers.push_back({"X-Forwarded-For", realIp});
-        }
-        KSMHttpRequestSpec request;
-        request.url = url;
-        const std::string method =
-            generic ? Trimmed(StringField(payload, "method")) : "POST";
-        const bool is_get = method == "GET";
-        request.method = is_get ? "GET" : "POST";
-        // 每条请求独占一个 jar，互不串 cookie
-        const std::string jar_id = std::string(kNeteaseCookieJarPrefix) + ":" +
-            std::to_string(nextNeteaseCookieJarSeq.fetch_add(1));
-        request.jar_id = jar_id;
-        request.headers = std::move(headers);
-        request.body = is_get ? std::string() : StringField(payload, "body");
-        if (!userAgent.empty()) {
-            request.user_agent = userAgent;
-        }
-        if (!referer.empty()) {
-            request.referer = referer;
-        }
-        if (!cookie.empty()) {
-            request.cookie_header = cookie;
-        }
-        const auto response = context.host_services->HttpRequest(
-            request,
-            context.request_id
+        char* raw = ksm_http_request(
+            method.c_str(),
+            url.c_str(),
+            body.c_str(),
+            cookie.c_str(),
+            userAgent.c_str(),
+            referer.c_str(),
+            origin.c_str(),
+            realIp.c_str()
         );
-        if (!response) {
+        if (!raw) {
             throw KSMHostException(
                 "IO_ERROR",
                 "The Netease request failed."
             );
         }
-        std::string response_body = ReadHttpResponseText(
-            context,
-            *response,
-            "The Netease response file could not be read."
-        );
+        std::string serialized(raw);
+        ksm_http_free(raw);
+        Json parsed;
+        try {
+            parsed = Json::parse(serialized);
+        } catch (const std::exception&) {
+            throw KSMHostException(
+                "IO_ERROR",
+                "The Netease response is invalid."
+            );
+        }
+        if (!parsed.is_object() || !parsed.value("ok", false)) {
+            throw KSMHostException(
+                "IO_ERROR",
+                parsed.value(
+                    "error",
+                    std::string("The Netease request failed.")
+                )
+            );
+        }
+        const int status = parsed.value("status", 0);
+        std::string response_body = StringField(parsed, "body");
         if (response_body.size() > 8 * 1024 * 1024) {
             throw KSMHostException(
                 "RESOURCE_LIMIT",
                 "The response is too large."
             );
         }
-        Json cookies = Json::array();
-        // 宿主只把 Set-Cookie 收进自己的 cookie jar（响应头里不回传），
-        // 所以给请求挂 jar_id，请求结束后回读这条请求独占的 jar 拿 MUSIC_U / __csrf。
-        // 独占 jar 用完即清：既不串账号，也避免并发请求互清。
-        if (context.host_services) {
-            try {
-                const auto jar = context.host_services->GetCookies(
-                    jar_id,
-                    url
-                );
-                if (jar) {
-                    for (const auto& cookie : *jar) {
-                        if (cookie.name.empty()) {
-                            continue;
-                        }
-                        cookies.push_back(cookie.name + "=" + cookie.value);
-                    }
-                }
-                context.host_services->ClearCookies(jar_id, url);
-            } catch (...) {
-                // jar 不可用时退回响应头解析，不影响其它接口
-            }
-        }
-        if (cookies.empty()) {
-            for (const auto& header : response->headers) {
-                if (LowerAscii(header.name) != "set-cookie") {
-                    continue;
-                }
-                const auto semicolon = header.value.find(';');
-                cookies.push_back(
-                    semicolon == std::string::npos
-                        ? header.value
-                        : header.value.substr(0, semicolon)
-                );
-            }
+        Json cookies = parsed.value("cookies", Json::array());
+        if (!cookies.is_array()) {
+            cookies = Json::array();
         }
         return Json{
-            {"status", response->status},
+            {"status", status},
             {"body", std::move(response_body)},
             {"cookies", std::move(cookies)}
         };

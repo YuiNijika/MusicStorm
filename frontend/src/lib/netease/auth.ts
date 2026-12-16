@@ -1,8 +1,9 @@
 import {
     cookieNamesFromPayload,
     extractMusicUFromPayload,
+    isNeteaseLoggedIn,
+    saveCookiesFromPayload,
     saveNeteaseLogin,
-    setCookiesFromApi,
 } from "@/lib/netease/auth-cookie"
 import { NETEASE_PATHS, neteaseLoginRequest } from "@/lib/netease/client"
 import { qrTextToDataUrl } from "@/lib/qr-data-url"
@@ -56,14 +57,13 @@ async function fetchQrKey(): Promise<string> {
         params: { timestamp: Date.now() },
     })
     logLoginResponse("qr/key", data)
-    const cookie = data.cookie ?? data.data?.cookie
-    if (cookie) {
-        setCookiesFromApi(cookie)
-    }
+    // qr/key 可能下发长期会话/设备 cookie（NMTID 等），全部落库供后续请求透传
+    saveCookiesFromPayload(data)
     const key = data.data?.unikey
     if (!key) {
         throw new Error("无法获取登录二维码")
     }
+    console.log("[login] qr/key ready", { key: key.slice(0, 8) })
     return key
 }
 
@@ -91,10 +91,7 @@ async function createQrSession(): Promise<QrSession> {
         },
     })
     logLoginResponse("qr/create", data)
-    const cookie = data.cookie ?? data.data?.cookie
-    if (cookie) {
-        setCookiesFromApi(cookie)
-    }
+    saveCookiesFromPayload(data)
     const qrurl = data.data?.qrurl ?? ""
     const qrimg = resolveQrImage(data.data?.qrimg ?? "", qrurl)
     if (!qrimg) {
@@ -111,10 +108,18 @@ async function checkQrLogin(key: string): Promise<QrCheckData> {
             timestamp: Date.now(),
         },
     })
+    // 每次轮询都可能下发/刷新会话 cookie（NMTID 等）；持久化后由后续
+    // qr/check 继续透传，否则 802 确认后下一次轮询会掉到 800 过期
+    saveCookiesFromPayload(data)
     // 801 每 2 秒一次，只在状态变化时打，避免刷屏
     if (lastLoggedQrCode !== (data.code ?? 0)) {
         lastLoggedQrCode = data.code ?? 0
-        console.log("[login] qr/check", { code: data.code })
+        console.log("[login] qr/check", {
+            key: key.slice(0, 8),
+            code: data.code,
+            message: data.message,
+            cookieNames: cookieNamesFromPayload(data),
+        })
     }
     return data
 }
@@ -150,7 +155,8 @@ async function reportLoginDiag(data: QrCheckData): Promise<void> {
 
 function completeQrLogin(data: QrCheckData): void {
     void reportLoginDiag(data)
-    if (!saveNeteaseLogin(data)) {
+    // 整串落库（含 __csrf 等）并兜底写入 MUSIC_U；只有真拿到 MUSIC_U 才算成功
+    if (!saveNeteaseLogin(data) && !isNeteaseLoggedIn()) {
         const names = cookieNamesFromPayload(data)
         throw new Error(
             names.length > 0

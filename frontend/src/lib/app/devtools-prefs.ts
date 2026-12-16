@@ -40,13 +40,16 @@ function useDevtoolsShortcut(): void {
         }
         function onKeyDown(event: KeyboardEvent) {
             if (event.key === "F12" && getDevToolsEnabled()) {
-                event.preventDefault()
+                // 不拦截默认行为：宿主未实现 OpenDevtools 时，WebView2 自带的
+                // F12 快捷键仍能打开 DevTools；应用命令只作为辅助闭合并吞掉失败
                 if (devtoolsOpen) {
                     devtoolsOpen = false
-                    void invoke("close_devtools")
+                    void invoke("close_devtools").catch(() => {})
                 } else {
                     devtoolsOpen = true
-                    void invoke("open_devtools")
+                    void invoke("open_devtools").catch(() => {
+                        devtoolsOpen = false
+                    })
                 }
             }
         }

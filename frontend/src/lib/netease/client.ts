@@ -11,7 +11,9 @@ import {
     getNeteaseExternalBaseUrl,
 } from "@/lib/netease/api-settings"
 import { getCookie, getNeteaseCookieParam } from "@/lib/netease/auth-cookie"
+import { parseJsonBody } from "@/lib/netease/json"
 import { getApiCacheTtlMs } from "@/lib/netease/cache-prefs"
+import { startNetTrace } from "@/lib/netease/net-trace"
 import {
     handleLoginFailure,
     isNeedLoginBody,
@@ -160,15 +162,20 @@ async function fetchExternal<T>(
     method: string,
     params: Record<string, string | number | boolean | undefined> | undefined,
     cookie: string | null,
+    options: { realIp?: boolean } = {},
 ): Promise<T> {
     const baseUrl = base.endsWith("/") ? base : `${base}/`
     // path 以 / 开头会覆盖 base 的路径段（官方源带 /netease/music 子路径），
     // 去掉前导斜杠让 base 路径段生效；对无子路径的第三方源结果不变
     const url = new URL(path.replace(/^\/+/, ""), baseUrl)
 
-    // realIP 和 cookie 始终走查询参数（PHP 端 $_GET 读取）
-    if (!url.searchParams.has("realIP")) {
-        url.searchParams.set("realIP", resolveRealIp())
+    // realIP 和 cookie 走查询参数（PHP 端 $_GET 读取）。
+    // 登录类请求必须用真实出口 IP：伪造 X-Real-IP 会被网易云风控判定为异常客户端，
+    // 表现为扫码确认后轮询拿不到 803/MUSIC_U。
+    const useRealIp = options.realIp !== false
+    const realIp = useRealIp ? resolveRealIp() : ""
+    if (realIp && !url.searchParams.has("realIP")) {
+        url.searchParams.set("realIP", realIp)
     }
     if (cookie && !url.searchParams.has("cookie")) {
         url.searchParams.set("cookie", cookie)
@@ -195,116 +202,160 @@ async function fetchExternal<T>(
         }
     }
 
-    // 登录凭证经 URL cookie 参数透传（auth-cookie 体系），不依赖浏览器 cookie；
-    // 桌面端走宿主代理：webview 的 fetch 会被 CORS 拦（官方源不回 ACAO），
-    // 代理还能顺带拿到 Set-Cookie。浏览器（网页版）继续用 fetch。
-    let raw: unknown
-    if (isTauriRuntime()) {
-        const native = await nativeHttpRequest({
-            url: url.toString(),
-            method: isPost ? "POST" : "GET",
-            body: isPost ? bodyParams : undefined,
-            cookie: cookie ?? undefined,
-            referer: "https://music.163.com/",
-        })
-        if (native.status >= 400) {
-            let detail = `HTTP ${native.status}`
-            try {
-                const errBody = JSON.parse(native.body) as {
-                    msg?: string
-                    message?: string
+    const via = isTauriRuntime() ? "native-http" : "web-fetch"
+    const finishTrace = startNetTrace({
+        method: isPost ? "POST" : "GET",
+        url: url.toString(),
+        path,
+        via,
+        params,
+    })
+
+    try {
+        // 登录凭证经 URL cookie 参数透传（auth-cookie 体系），不依赖浏览器 cookie；
+        // 桌面端走宿主代理：webview 的 fetch 会被 CORS 拦（官方源不回 ACAO），
+        // 代理还能顺带拿到 Set-Cookie。浏览器（网页版）继续用 fetch。
+        let raw: unknown
+        let status = 0
+        let cookieNames: string[] = []
+        if (isTauriRuntime()) {
+            const native = await nativeHttpRequest({
+                url: url.toString(),
+                method: isPost ? "POST" : "GET",
+                body: isPost ? bodyParams : undefined,
+                cookie: cookie ?? undefined,
+                referer: "https://music.163.com/",
+                ...(realIp ? { realIp } : {}),
+            })
+            status = native.status
+            cookieNames = (native.cookies ?? [])
+                .map((item) => item.split("=")[0]?.trim() ?? "")
+                .filter(Boolean)
+            if (native.status >= 400) {
+                let detail = `HTTP ${native.status}`
+                try {
+                    const errBody = parseJsonBody<{
+                        msg?: string
+                        message?: string
+                    }>(native.body, "外部 API")
+                    detail = errBody.msg?.trim() || errBody.message?.trim() || detail
+                } catch {
+                    // 非 JSON 响应，保留 HTTP 状态码信息即可
                 }
-                detail = errBody.msg?.trim() || errBody.message?.trim() || detail
-            } catch {
-                // 非 JSON 响应，保留 HTTP 状态码信息即可
+                throw new Error(`网易云接口失败: ${detail}`)
             }
-            throw new Error(`网易云接口失败: ${detail}`)
-        }
-        raw = JSON.parse(native.body || "{}")
-        if (
-            SESSION_COOKIE_PATHS.has(path) &&
-            typeof raw === "object" &&
-            raw !== null &&
-            !Array.isArray(raw)
-        ) {
-            const authCookies = (native.cookies ?? [])
-                .map((cookie) => cookie.trim())
-                .filter((cookie) => /^(?:MUSIC_U|__csrf)=[^;\s]/.test(cookie))
-            if (authCookies.length > 0) {
-                const payload = raw as Record<string, unknown>
-                const bodyCookie =
-                    typeof payload.cookie === "string" ? payload.cookie : ""
-                payload.cookie = [bodyCookie, ...authCookies]
-                    .filter(Boolean)
-                    .join(";;")
-            }
-        }
-    } else {
-        const fetchInit: RequestInit = {
-            method,
-            credentials: "omit",
-        }
-        if (isPost && bodyParams) {
-            fetchInit.body = bodyParams
-            fetchInit.headers = { "Content-Type": "application/x-www-form-urlencoded" }
-        }
-
-        const response = await fetch(url.toString(), fetchInit)
-
-        if (!response.ok) {
-            let detail = `HTTP ${response.status}`
-            try {
-                const errBody = (await response.json()) as {
-                    msg?: string
-                    message?: string
+            raw = parseJsonBody<unknown>(native.body, "外部 API")
+            if (
+                SESSION_COOKIE_PATHS.has(path) &&
+                typeof raw === "object" &&
+                raw !== null &&
+                !Array.isArray(raw)
+            ) {
+                const responseCookies = (native.cookies ?? [])
+                    .map((item) => item.trim())
+                    .filter((item) => /^[^=;\s]+=[^;\s]+/.test(item))
+                if (responseCookies.length > 0) {
+                    const payload = raw as Record<string, unknown>
+                    const bodyCookie =
+                        typeof payload.cookie === "string" ? payload.cookie : ""
+                    payload.cookie = [bodyCookie, ...responseCookies]
+                        .filter(Boolean)
+                        .join(";;")
                 }
-                detail = errBody.msg?.trim() || errBody.message?.trim() || detail
-            } catch {
-                // 非 JSON 响应，保留 HTTP 状态码信息即可
             }
-            throw new Error(`网易云接口失败: ${detail}`)
-        }
-        raw = await response.json()
-    }
-
-    // 网易云封面仍是 http 地址，HTTPS 页面会按混合内容拒绝，这里统一升级后交给后续解包
-    const json = upgradeNeteaseUrls(raw) as T & {
-        success?: boolean
-        code?: number
-        message?: string
-        data?: unknown
-        cookie?: string
-    }
-
-    // 官方源（CloudMusicAPI_New）返回统一 envelope { success, code, message, data, cookie? }：
-    // - code 已是网易云业务码
-    // - data 保留（登录接口 auth 层读 data.unikey / data.cookie 这类包裹形状，去掉会读不到）
-    // - data 为对象时字段展平到顶层（lyric 读 lrc、likelist 读 ids 这类网易云原样形状）
-    // 第三方源仍透传原始 JSON
-    if (
-        isOfficialSource(base) &&
-        typeof json === "object" &&
-        json !== null &&
-        "success" in json
-    ) {
-        if (json.success !== true) {
-            throw new Error(`网易云接口失败: ${json.message ?? "请求失败"}`)
-        }
-        const data = json.data
-        const flattened: Record<string, unknown> = { code: json.code }
-        if (data !== null && typeof data === "object" && !Array.isArray(data)) {
-            Object.assign(flattened, data)
-            flattened.data = data
         } else {
-            flattened.data = data
-        }
-        if (json.cookie != null) {
-            flattened.cookie = json.cookie
-        }
-        return flattened as T
-    }
+            const fetchInit: RequestInit = {
+                method,
+                credentials: "omit",
+            }
+            if (isPost && bodyParams) {
+                fetchInit.body = bodyParams
+                fetchInit.headers = { "Content-Type": "application/x-www-form-urlencoded" }
+            }
 
-    return json as T
+            const response = await fetch(url.toString(), fetchInit)
+            status = response.status
+
+            if (!response.ok) {
+                let detail = `HTTP ${response.status}`
+                try {
+                    const errBody = parseJsonBody<{
+                        msg?: string
+                        message?: string
+                    }>(await response.text(), "外部 API")
+                    detail = errBody.msg?.trim() || errBody.message?.trim() || detail
+                } catch {
+                    // 非 JSON 响应，保留 HTTP 状态码信息即可
+                }
+                throw new Error(`网易云接口失败: ${detail}`)
+            }
+            raw = parseJsonBody<unknown>(await response.text(), "外部 API")
+        }
+
+        // 网易云封面仍是 http 地址，HTTPS 页面会按混合内容拒绝，这里统一升级后交给后续解包
+        const json = upgradeNeteaseUrls(raw) as T & {
+            success?: boolean
+            code?: number
+            message?: string
+            data?: unknown
+            cookie?: string
+        }
+
+        // 官方源（CloudMusicAPI_New）返回统一 envelope { success, code, message, data, cookie? }：
+        // - code 已是网易云业务码
+        // - data 保留（登录接口 auth 层读 data.unikey / data.cookie 这类包裹形状，去掉会读不到）
+        // - data 为对象时字段展平到顶层（lyric 读 lrc、likelist 读 ids 这类网易云原样形状）
+        // 第三方源仍透传原始 JSON
+        if (
+            isOfficialSource(base) &&
+            typeof json === "object" &&
+            json !== null &&
+            "success" in json
+        ) {
+            if (json.success !== true) {
+                finishTrace({
+                    status,
+                    ok: false,
+                    code: json.code,
+                    error: String(json.message ?? "请求失败"),
+                    cookieNames,
+                })
+                throw new Error(`网易云接口失败: ${json.message ?? "请求失败"}`)
+            }
+            const data = json.data
+            const flattened: Record<string, unknown> = { code: json.code }
+            if (data !== null && typeof data === "object" && !Array.isArray(data)) {
+                Object.assign(flattened, data)
+                flattened.data = data
+            } else {
+                flattened.data = data
+            }
+            if (json.cookie != null) {
+                flattened.cookie = json.cookie
+            }
+            finishTrace({
+                status,
+                ok: true,
+                code: typeof json.code === "number" ? json.code : undefined,
+                cookieNames,
+            })
+            return flattened as T
+        }
+
+        const code =
+            json && typeof json === "object" && "code" in json
+                ? Number((json as { code?: unknown }).code)
+                : undefined
+        finishTrace({ status, ok: true, code, cookieNames })
+        return json as T
+    } catch (error) {
+        finishTrace({
+            status: "error",
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+        })
+        throw error
+    }
 }
 
 // 官方源判断：归一化去掉尾斜杠后与 DEFAULT_BASE_URL 比对
@@ -355,7 +406,40 @@ async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
 
         let data: T
         if (settings.mode === "integrated") {
-            data = await nativeNeteaseRequest<T>(options.path, params ?? {})
+            const finish = startNetTrace({
+                method,
+                url: `https://music.163.com${options.path}`,
+                path: options.path,
+                via: "native-integrated",
+                params,
+            })
+            try {
+                data = await nativeNeteaseRequest<T>(options.path, params ?? {})
+            } catch (error) {
+                finish({
+                    status: "error",
+                    ok: false,
+                    error: error instanceof Error ? error.message : String(error),
+                })
+                throw error
+            }
+            try {
+                if (checkCode) {
+                    assertNeteasePayload(options.path, data, musicU)
+                }
+            } catch (error) {
+                finish({
+                    status: "error",
+                    ok: false,
+                    error: error instanceof Error ? error.message : String(error),
+                })
+                throw error
+            }
+            const code =
+                data && typeof data === "object" && "code" in data
+                    ? Number((data as { code?: unknown }).code)
+                    : undefined
+            finish({ status: 200, ok: true, code })
         } else {
             data = await fetchExternal<T>(
                 getNeteaseBaseUrl(),
@@ -364,10 +448,9 @@ async function neteaseRequest<T>(options: RequestOptions): Promise<T> {
                 params,
                 cookieParam,
             )
-        }
-
-        if (checkCode) {
-            assertNeteasePayload(options.path, data, musicU)
+            if (checkCode) {
+                assertNeteasePayload(options.path, data, musicU)
+            }
         }
 
         if (cacheable) {
@@ -401,6 +484,7 @@ async function neteaseExternalRequest<T>(options: {
     path: string
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
+    realIp?: boolean
 }): Promise<T> {
     const cookieParam = getNeteaseCookieParam({
         isLoginPath:
@@ -413,6 +497,7 @@ async function neteaseExternalRequest<T>(options: {
         options.method ?? "GET",
         options.params,
         cookieParam,
+        { realIp: options.realIp },
     )
 }
 
@@ -428,7 +513,20 @@ async function neteaseLoginRequest<T>(options: {
     params?: Record<string, string | number | boolean | undefined>
     method?: "GET" | "POST"
 }): Promise<T> {
-    return neteaseExternalRequest<T>(options)
+    // 对齐 Tauri2：桌面内置模式登录直接走同一套 reqwest(rustls) 后端请求
+    // 163 eapi（宿主插件的网易云 HTTP 通道已切换为 Tauri2 同款 reqwest），
+    // 扫码 key/create/check 与后续接口共享同一设备指纹与 TLS 指纹。
+    // 浏览器/测试环境或外置模式仍走外部 API 源。
+    if (getApiSettings().mode === "integrated" && isTauriRuntime()) {
+        return neteaseRequest<T>({
+            path: options.path,
+            params: options.params,
+            method: options.method,
+            checkCode: false,
+            skipCache: true,
+        })
+    }
+    return neteaseExternalRequest<T>({ ...options, realIp: false })
 }
 
 export { neteaseExternalRequest, neteaseLoginRequest }

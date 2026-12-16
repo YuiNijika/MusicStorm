@@ -48,10 +48,20 @@ async function invokeBuiltin<TResult>(
             return (await KSM.app.exit()) as TResult
         case "open_devtools":
             return (await KSM.devtools.open()) as TResult
-        case "audio_load":
-            return (await KSM.audio.load({
-                source: stringArg(args, "path"),
-            })) as TResult
+        case "audio_load": {
+            // 旧 Tauri 音频命令参数名是 urlOrPath，Kasumi 适配层要求 path；
+            // 两种调用方都兼容，避免原生引擎加载时在参数校验处直接抛错
+            const source =
+                typeof args.path === "string"
+                    ? args.path
+                    : typeof args.urlOrPath === "string"
+                      ? args.urlOrPath
+                      : ""
+            if (!source) {
+                throw new TypeError("audio_load requires path or urlOrPath")
+            }
+            return (await KSM.audio.load({ source })) as TResult
+        }
         case "audio_play":
             return (await KSM.audio.play()) as TResult
         case "audio_pause":

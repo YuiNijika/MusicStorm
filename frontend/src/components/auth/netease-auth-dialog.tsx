@@ -4,9 +4,12 @@ import { useQrLogin } from "@/hooks/use-qr-login"
 import { useNeteaseSession } from "@/hooks/use-netease-session"
 import { loginWithEmail } from "@/lib/netease/auth-email"
 import { loginWithCellphone, sendCaptcha } from "@/lib/netease/auth-phone"
+import { completeNeteaseLogin } from "@/lib/netease/login-success"
 import {
     applyNeteaseCredentials,
+    clearNeteaseSession,
     isNeteaseLoggedIn,
+    migrateNeteaseIdentityForQr,
     parseNeteaseCookieInput,
 } from "@/lib/netease/auth-cookie"
 import { openNeteaseRegister } from "@/lib/netease/open-register"
@@ -58,16 +61,18 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
     const loggingInRef = useRef(false)
 
     const handleSuccess = async () => {
-        const profile = await refresh()
         if (!isNeteaseLoggedIn()) {
             throw new Error(
                 "登录已确认，但没有拿到 MUSIC_U。请重试，或改用「Cookie」方式登录",
             )
         }
-        notifySuccess("登录成功", {
-            description: profile?.nickname ?? undefined,
+        // 先提示并关窗，资料刷新放后台完成；资料接口异常不能把登录成功打回失败
+        await completeNeteaseLogin({
+            refresh,
+            isLoggedIn: isNeteaseLoggedIn,
+            notify: () => notifySuccess("登录成功"),
+            close: () => onOpenChange(false),
         })
-        onOpenChange(false)
     }
 
     const { qrState, startQrLogin } = useQrLogin(open && tab === "qr", handleSuccess)
@@ -80,6 +85,8 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
             setCookieInput("")
             return
         }
+        // 打开登录弹窗时做一次旧设备指纹迁移（已登录用户不受影响）
+        migrateNeteaseIdentityForQr()
     }, [open])
 
     useEffect(() => {
@@ -199,6 +206,7 @@ function NeteaseAuthDialog({ open, onOpenChange }: NeteaseAuthDialogProps) {
             applyNeteaseCredentials(credentials)
             const profile = await refresh()
             if (!profile) {
+                clearNeteaseSession()
                 const message = "Cookie 无效或已过期，请重新复制"
                 setError(message)
                 notifyError("登录失败", { description: message })

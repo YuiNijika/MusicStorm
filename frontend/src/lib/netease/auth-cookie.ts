@@ -1,6 +1,10 @@
 // Cookie 存取对齐 YesPlayMusic/src/utils/auth.js；CloudMusicAPI 跨域时通过 query.cookie 透传 MUSIC_U
 
-import { ensureDeviceCookies } from "@/lib/netease/native/device-cookie"
+import {
+    ensureDeviceCookies,
+    migrateDeviceIdentityForQr,
+    rotateDeviceIdentity,
+} from "@/lib/netease/native/device-cookie"
 
 type NeteaseCredentials = {
     musicU: string
@@ -65,10 +69,11 @@ function setCookiesFromApi(cookieString: string): void {
             continue
         }
         const value = pair.slice(eq + 1).trim()
-        // 关键凭证绝不能被空值覆盖。
+        // 关键凭证绝不能被空值覆盖，也不落空值键。
         // 游客/匿名会话响应里的 MUSIC_U=（空）、__csrf=（空）是常态；
-        // 资料请求回写整串 cookie 时，空值会把刚登录拿到的真 MUSIC_U 抹掉。
-        if (!value && window.localStorage.getItem(`cookie-${key}`)) {
+        // 资料请求回写整串 cookie 时，空值会把刚登录拿到的真 MUSIC_U 抹掉，
+        // 写入 cookie-MUSIC_U="" 还会让启动自愈逻辑误判为被游客响应抹掉而恢复登录。
+        if (!value) {
             continue
         }
         try {
@@ -115,6 +120,13 @@ function isNeteaseLoggedIn(): boolean {
 function clearNeteaseSession(): void {
     removeCookie("MUSIC_U")
     removeCookie("__csrf")
+    // 同时清掉游客/会话残留 token：否则退出登录后旧 MUSIC_A 仍会被当成访客凭证
+    // 继续透传，后续匿名注册也不会刷新，登录握手可能绑到旧会话
+    removeCookie("MUSIC_A")
+    removeCookie("MUSIC_R_U")
+    removeCookie("MUSIC_R_T")
+    removeCookie("MUSIC_A_T")
+    removeCookie("NMTID")
 }
 
 function snapshotNeteaseCredentials(): NeteaseCredentials | null {
@@ -248,10 +260,18 @@ function getStableNnid(nuid: string): string {
 
 function getNeteaseCookieParam(options: { isLoginPath?: boolean } = {}): string {
     const isLoginPath = options.isLoginPath ?? false
-    // 设备 cookie 全量透传（deviceId/_ntes_nuid/WNMCID/MUSIC_A…）：
-    // 外部源每个请求都会补齐缺省字段，缺一项就换一套指纹，
-    // 扫码 key 与 check 对不上就会永远 801。登录路径不带 NMTID。
+    // 设备 cookie 全量透传（deviceId/_ntes_nuid/WNMCID…）：外部源每个请求都会补齐缺省字段，
+    // 缺一项就换一套指纹，扫码 key 与 check 对不上会漂移。
     const jar = ensureDeviceCookies({}, { isLoginPath })
+    if (isLoginPath) {
+        // 登录握手必须是「干净访客指纹」：历史会话残留的 MUSIC_U/MUSIC_A/__csrf
+        // 会被后端塞进 eapi header，163 会把扫码确认绑到旧会话上，表现为
+        // 802 已扫码待确认后下一次轮询直接 800 过期、拿不到 803。
+        // 设备字段（deviceId/_ntes_nuid/WNMCID 等）保留，用于对齐指纹。
+        delete jar.MUSIC_A
+        delete jar.MUSIC_U
+        delete jar.__csrf
+    }
     for (let index = 0; index < window.localStorage.length; index += 1) {
         const storageKey = window.localStorage.key(index)
         if (!storageKey?.startsWith("cookie-")) {
@@ -259,20 +279,22 @@ function getNeteaseCookieParam(options: { isLoginPath?: boolean } = {}): string 
         }
         const name = storageKey.slice("cookie-".length)
         const value = window.localStorage.getItem(storageKey)
-        if (name && value) {
-            jar[name] = value
+        if (!name || !value) {
+            continue
         }
+        // 登录路径跳过所有账号会话 token，只允许设备/扫码会话类 cookie（如 NMTID）
+        if (isLoginPath && (/^MUSIC_/i.test(name) || name === "__csrf")) {
+            continue
+        }
+        jar[name] = value
     }
     jar.deviceId = getNeteaseDeviceId()
     // _ntes_nnid 必须稳定：ensureDeviceCookies 每次会写 Date.now()，
     // 这样整串 cookie 每次都变，api_cache 的 cookie 指纹将永远不命中
     jar._ntes_nnid =
         getCookie("_ntes_nnid") ?? getStableNnid(jar._ntes_nuid ?? "")
-    if (isLoginPath) {
-        delete jar.NMTID
-    }
     const musicU = getCookie("MUSIC_U")
-    if (musicU) {
+    if (musicU && !isLoginPath) {
         delete jar.MUSIC_A
         jar.MUSIC_U = musicU
         const csrf = getCookie("__csrf")
@@ -282,6 +304,21 @@ function getNeteaseCookieParam(options: { isLoginPath?: boolean } = {}): string 
     }
     const parts = Object.entries(jar).map(([key, value]) => `${key}=${value}`)
     return `${parts.join("; ")};`
+}
+
+
+/** 轮换设备指纹并清空旧游客/会话 cookie（仅未登录扫码登录场景使用） */
+function rotateNeteaseDeviceIdentity(): string {
+    lastMusicUWriteAt = 0
+    return rotateDeviceIdentity()
+}
+
+/** 首次升级时清理历史遗留的失效设备指纹；已登录用户不动 */
+function migrateNeteaseIdentityForQr(): boolean {
+    if (getCookie("MUSIC_U")) {
+        return false
+    }
+    return migrateDeviceIdentityForQr()
 }
 
 const MUSIC_U_PATTERN = /(?:^|[;,\s])MUSIC_U=([^;,\s"']+)/
@@ -313,6 +350,13 @@ function extractMusicUFromPayload(payload: unknown, depth = 0): string | null {
     }
 
     const record = payload as Record<string, unknown>
+    // name/value 对象形态（部分实现把 Set-Cookie 返回成 [{ name, value }]）
+    if (record.name === "MUSIC_U" && record.value != null) {
+        const value = String(record.value).trim()
+        if (value && !value.includes("=")) {
+            return `MUSIC_U=${value}`
+        }
+    }
     // 直给值形态：{ musicU: "xxx" } / { MUSIC_U: "xxx" }
     for (const key of ["musicU", "music_u", "MUSIC_U", "musicUToken"]) {
         const value = record[key]
@@ -336,6 +380,92 @@ function extractMusicUFromPayload(payload: unknown, depth = 0): string | null {
     return null
 }
 
+/**
+ * 递归收集响应里所有承载 Set-Cookie 的字符串。
+ * 上游结构并不统一：顶层 cookie、data.cookie、data.data.cookie、cookies 数组，
+ * 甚至 name/value 对象数组；只用 data.cookie / payload.cookie 会漏掉 __csrf 等
+ * 后续播放与写操作依赖的会话项。
+ */
+function collectCookieStrings(
+    value: unknown,
+    out: string[],
+    depth = 0,
+): void {
+    if (value == null || depth > 6) {
+        return
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            collectCookieStrings(item, out, depth + 1)
+        }
+        return
+    }
+    if (typeof value !== "object") {
+        return
+    }
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+        if (/cookie/i.test(key)) {
+            collectCookieValue(item, out)
+        }
+        if (item !== null && typeof item === "object") {
+            collectCookieStrings(item, out, depth + 1)
+        }
+    }
+}
+
+function collectCookieValue(value: unknown, out: string[]): void {
+    if (typeof value === "string") {
+        if (value.trim()) {
+            out.push(value)
+        }
+        return
+    }
+    if (Array.isArray(value)) {
+        for (const item of value) {
+            collectCookieValue(item, out)
+        }
+        return
+    }
+    if (value && typeof value === "object") {
+        const record = value as { name?: unknown; value?: unknown }
+        if (typeof record.name === "string" && record.value != null) {
+            out.push(`${record.name}=${String(record.value)}`)
+        }
+    }
+}
+
+function saveCookiesFromPayload(payload: unknown): string[] {
+    const strings: string[] = []
+    collectCookieStrings(payload, strings)
+    // 按出现顺序落库，后面覆盖前面；空值不会覆盖已存在的非空凭证
+    for (const raw of strings) {
+        setCookiesFromApi(raw)
+    }
+    return strings
+}
+
+/**
+ * 从响应里挑出带 MUSIC_U 的完整 cookie 串。
+ * 只要带回 MUSIC_U 就算登录成功——不论业务码是 803 还是网关重试吞掉后的 800；
+ * 这是「扫码确认后桌面仍认为未登录」的关键兜底。
+ */
+function pickLoginCookie(payload: unknown): string | null {
+    const strings: string[] = []
+    collectCookieStrings(payload, strings)
+    for (const raw of strings) {
+        if (/(?:^|[;,\s])MUSIC_U=[^;,\s"']+/.test(raw)) {
+            return raw
+        }
+    }
+    if (typeof payload === "string") {
+        if (/(?:^|[;,\s])MUSIC_U=[^;,\s"']+/.test(payload)) {
+            return payload
+        }
+        return null
+    }
+    return extractMusicUFromPayload(payload)
+}
+
 function saveNeteaseLogin(payload: {
     cookie?: string
     data?: unknown
@@ -345,16 +475,12 @@ function saveNeteaseLogin(payload: {
         return false
     }
 
-    if (musicU !== `MUSIC_U=${getCookie("MUSIC_U")}`) {
+    const previousMusicU = getCookie("MUSIC_U")
+    if (musicU !== `MUSIC_U=${previousMusicU}`) {
         removeCookie("__csrf")
     }
-    const data = payload.data as { cookie?: unknown } | undefined
-    if (typeof data?.cookie === "string") {
-        setCookiesFromApi(data.cookie)
-    }
-    if (typeof payload.cookie === "string") {
-        setCookiesFromApi(payload.cookie)
-    }
+    // 优先整串落库（含 __csrf / MUSIC_R_U / NMTID 等），最后用 MUSIC_U 兜底
+    saveCookiesFromPayload(payload)
     setCookiesFromApi(musicU)
     markLoginSuccess()
     return true
@@ -432,8 +558,12 @@ export {
     isNeteaseLoggedIn,
     markLoginSuccess,
     parseNeteaseCookieInput,
+    migrateNeteaseIdentityForQr,
     payloadHasCookieField,
+    pickLoginCookie,
     removeCookie,
+    rotateNeteaseDeviceIdentity,
+    saveCookiesFromPayload,
     saveNeteaseLogin,
     setCookiesFromApi,
     snapshotNeteaseCredentials,
