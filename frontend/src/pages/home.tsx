@@ -14,8 +14,7 @@ import {
     RailControls,
     useRailApi,
 } from "@/components/music/media-rail"
-import { PageTitle } from "@/components/music/page-title"
-import { HomeSearchBar } from "@/components/search/global-search-bar"
+import { BrandSearchHeader } from "@/components/search/brand-search-header"
 import { Section } from "@/components/music/section"
 import { HeroRetryButton, StateHero } from "@/components/music/state-hero"
 import { TrackRow } from "@/components/music/track-row"
@@ -257,16 +256,14 @@ function HomePage({ onNavigate, onOpenPlaylist, onOpenRadio }: HomePageProps) {
 
     return (
         <div className="space-y-8 pb-4">
-            <PageTitle
-                title="现在就听"
-                subtitle={
+            <BrandSearchHeader
+                mode="netease"
+                title="网易云音乐"
+                description={
                     loggedIn && profile?.nickname
                         ? `${greeting}，${profile.nickname}`
                         : `${greeting} · 发现今日好音乐`
                 }
-            />
-
-            <HomeSearchBar
                 onNavigate={onNavigate}
                 placeholder="搜索网易云歌曲、歌手、专辑或歌单…"
             />

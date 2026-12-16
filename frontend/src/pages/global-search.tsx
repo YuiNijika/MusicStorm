@@ -3,14 +3,13 @@ import {
     History as HistoryIcon,
     Loader2,
     RefreshCw,
-    Search as SearchIcon,
     X,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import { Cover } from "@/components/music/cover"
 import { SimpleTrackRow } from "@/components/music/simple-track-row"
-import { GlobalSearchBar } from "@/components/search/global-search-bar"
+import { BrandSearchHeader } from "@/components/search/brand-search-header"
 import { useFrontendMode } from "@/components/app/frontend-mode-provider"
 import { useMusicNavigation } from "@/hooks/use-music-navigation"
 import { usePlayer } from "@/hooks/use-player"
@@ -241,30 +240,20 @@ function GlobalSearchPage() {
 
     return (
         <div className="mx-auto w-full max-w-[1200px] space-y-6 pb-8">
-            <header className="space-y-4">
-                <div className="flex flex-wrap items-center gap-2.5">
-                    <span className="flex size-10 items-center justify-center rounded-2xl bg-[var(--surface-fill)] text-foreground">
-                        <SearchIcon className="size-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                        <p className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
-                            GLOBAL SEARCH
-                        </p>
-                        <h1 className="text-2xl font-semibold tracking-tight">搜索</h1>
-                    </div>
-                    <span className="ml-auto rounded-full border border-[var(--border)] bg-[var(--surface-fill)] px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
-                        当前平台 · {MODE_LABEL[mode]}
-                    </span>
-                </div>
-                <GlobalSearchBar
-                    value={query}
-                    onChange={setQuery}
-                    onSubmit={runSearch}
-                    loading={loading}
-                    placeholder={MODE_PLACEHOLDER[mode]}
-                    autoFocus={!submitted}
-                />
-            </header>
+            <BrandSearchHeader
+                mode={mode}
+                eyebrow={`${MODE_LABEL[mode]} · SEARCH`}
+                title={`搜索${MODE_LABEL[mode]}`}
+                placeholder={MODE_PLACEHOLDER[mode]}
+                search={{
+                    value: query,
+                    onChange: setQuery,
+                    onSubmit: runSearch,
+                    loading,
+                    placeholder: MODE_PLACEHOLDER[mode],
+                    autoFocus: !submitted,
+                }}
+            />
 
             {!submitted ? (
                 <section className="space-y-3">

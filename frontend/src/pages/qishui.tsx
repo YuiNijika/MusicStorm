@@ -1,9 +1,9 @@
-import { ArrowLeft, Headphones, RefreshCw } from "lucide-react"
+import { ArrowLeft, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Cover } from "@/components/music/cover"
 import { SimpleTrackRow } from "@/components/music/simple-track-row"
-import { HomeSearchBar } from "@/components/search/global-search-bar"
+import { BrandSearchHeader } from "@/components/search/brand-search-header"
 import { usePlayer } from "@/hooks/use-player"
 import { useQishuiSession } from "@/hooks/use-qishui-session"
 import {
@@ -70,24 +70,12 @@ function QishuiPage({ onNavigate }: QishuiPageProps) {
 
     return (
         <div className="mx-auto w-full max-w-[1200px] space-y-6 pb-8">
-            <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-                <div className="flex items-center gap-3">
-                    <span className="flex size-11 items-center justify-center rounded-2xl bg-[color-mix(in_srgb,#14b8a6_16%,transparent)] text-teal-600 dark:text-teal-300">
-                        <Headphones className="size-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                        <p className="text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
-                            QISHUI MUSIC
-                        </p>
-                        <h1 className="text-2xl font-semibold tracking-tight">汽水音乐</h1>
-                    </div>
-                </div>
-                <HomeSearchBar
-                    onNavigate={onNavigate}
-                    placeholder="搜索汽水音乐歌曲、歌单…"
-                    className="sm:justify-end"
-                />
-            </header>
+            <BrandSearchHeader
+                mode="qishui"
+                title="汽水音乐"
+                onNavigate={onNavigate}
+                placeholder="搜索汽水音乐歌曲、歌单…"
+            />
 
             {error ? (
                 <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-[var(--border)] bg-[var(--surface-fill)] px-6 py-12 text-center">

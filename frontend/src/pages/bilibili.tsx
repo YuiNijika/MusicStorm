@@ -1,11 +1,10 @@
-import { Play, RefreshCw, Search } from "lucide-react"
+import { Play, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Cover } from "@/components/music/cover"
 import { AccountAvatar } from "@/components/bilibili/account-avatar"
 import { CardsRail } from "@/components/music/media-rail"
-import { PageTitle } from "@/components/music/page-title"
-import { HomeSearchBar } from "@/components/search/global-search-bar"
+import { BrandSearchHeader } from "@/components/search/brand-search-header"
 import { Section } from "@/components/music/section"
 import { HeroRetryButton, StateHero } from "@/components/music/state-hero"
 import { TrackRow } from "@/components/music/track-row"
@@ -356,46 +355,30 @@ function BilibiliPage({ onNavigate }: BilibiliPageProps) {
 
     return (
         <div className="space-y-8 pb-4">
-            <PageTitle
+            <BrandSearchHeader
+                mode="bilibili"
                 title="哔哩哔哩"
-                subtitle="现在就听 ·热门、排行与现场"
-                trailing={
-                    <>
-                        <button
-                            type="button"
-                            title="搜索B站音乐"
-                            aria-label="搜索B站音乐"
-                            onClick={() => onNavigate("search")}
-                            className="inline-flex size-9 cursor-pointer items-center justify-center rounded-full bg-[var(--surface-fill)] text-muted-foreground transition-[color,background-color,transform] hover:bg-[var(--surface-fill-hover)] hover:text-foreground active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                            <Search
-                                className="size-3.5"
-                                aria-hidden="true"
-                            />
-                        </button>
-                        <button
-                            type="button"
-                            disabled={homeLoading || playlistLoading}
-                            aria-busy={homeLoading || playlistLoading}
-                            onClick={refresh}
-                            className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-full bg-[var(--surface-fill)] px-3.5 text-[12px] font-medium text-muted-foreground transition-[color,background-color,transform] hover:bg-[var(--surface-fill-hover)] hover:text-foreground active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                            <RefreshCw
-                                className={cn(
-                                    "size-3.5",
-                                    (homeLoading || playlistLoading) && "animate-spin",
-                                )}
-                                aria-hidden="true"
-                            />
-                            刷新
-                        </button>
-                    </>
-                }
-            />
-
-            <HomeSearchBar
+                description="现在就听 · 热门、排行与现场"
                 onNavigate={onNavigate}
                 placeholder="搜索 B 站音乐、翻唱或现场…"
+                actions={
+                    <button
+                        type="button"
+                        disabled={homeLoading || playlistLoading}
+                        aria-busy={homeLoading || playlistLoading}
+                        onClick={refresh}
+                        className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-2xl bg-[var(--surface-fill)] px-3.5 text-[12px] font-medium text-muted-foreground transition-[color,background-color,transform] hover:bg-[var(--surface-fill-hover)] hover:text-foreground active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 focus-visible:outline-2 focus-visible:outline-ring"
+                    >
+                        <RefreshCw
+                            className={cn(
+                                "size-3.5",
+                                (homeLoading || playlistLoading) && "animate-spin",
+                            )}
+                            aria-hidden="true"
+                        />
+                        刷新
+                    </button>
+                }
             />
 
             {homeLoading || playlistLoading ? (
