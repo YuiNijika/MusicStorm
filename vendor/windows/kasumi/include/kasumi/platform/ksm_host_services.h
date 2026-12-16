@@ -244,6 +244,15 @@ public:
     virtual std::optional<std::string> OpenFile(
         const std::vector<std::string>& filters
     ) = 0;
+    virtual std::optional<std::string> PickFilePath(
+        const std::vector<std::string>& filters
+    ) {
+        (void)filters;
+        return std::nullopt;
+    }
+    virtual std::optional<std::string> PickFolderPath() {
+        return std::nullopt;
+    }
     virtual std::optional<std::string> SaveFile(
         const std::string& suggested_name
     ) = 0;

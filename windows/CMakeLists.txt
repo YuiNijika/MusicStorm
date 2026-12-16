@@ -382,3 +382,25 @@ if(BUILD_TESTING)
     add_test(NAME kasumi_app_smoke COMMAND kasumi_app --smoke-test)
     set_tests_properties(kasumi_app_smoke PROPERTIES TIMEOUT 30)
 endif()
+foreach(
+    variable
+    KASUMI_LOADING_BACKGROUND_COLOR
+    KASUMI_LOADING_CARD_COLOR
+    KASUMI_LOADING_BORDER_COLOR
+    KASUMI_LOADING_TEXT_COLOR
+    KASUMI_LOADING_MUTED_TEXT_COLOR
+    KASUMI_LOADING_ACCENT_COLOR
+    KASUMI_LOADING_BRAND_TEXT
+    KASUMI_LOADING_EYEBROW
+    KASUMI_LOADING_TITLE
+    KASUMI_LOADING_MESSAGE
+    KASUMI_LOADING_HINT
+)
+    if(NOT "${${variable}}" STREQUAL "")
+        target_compile_definitions(
+            kasumi_app
+            PRIVATE
+                ${variable}="${${variable}}"
+        )
+    endif()
+endforeach()

@@ -887,10 +887,67 @@ inline const Json& ArgSchemas() {
         ]
       },
       "headers": {
-        "type": "object"
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "additionalProperties": false
+        }
       },
       "body": {
-        "type": "string"
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "text",
+              "json",
+              "file"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "response": {
+        "type": "string",
+        "enum": [
+          "text",
+          "json",
+          "file",
+          "empty"
+        ]
       },
       "timeoutMs": {
         "type": "integer"
@@ -916,10 +973,58 @@ inline const Json& ArgSchemas() {
         ]
       },
       "headers": {
-        "type": "object"
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "additionalProperties": false
+        }
       },
       "body": {
-        "type": "string"
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "empty",
+              "text",
+              "json",
+              "file"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false
       },
       "path": {
         "type": "string"
@@ -1622,7 +1727,7 @@ inline const std::vector<std::string>& KSMGeneratedContract::Commands() {
 
 inline const std::vector<std::string>& KSMGeneratedContract::WindowsCommands() {
     static const std::vector<std::string> values = {
-        "ping", "capabilities.query", "app.getInfo", "fs.readText", "fs.writeText", "fs.exists", "fs.remove", "fs.readDir", "fs.mkdir", "fs.stat", "fs.appendText", "fs.copy", "fs.move", "fs.readBytes", "fs.writeBytes", "dialog.message", "dialog.confirm", "dialog.openFile", "dialog.saveFile", "clipboard.readText", "clipboard.writeText", "notification.show", "permission.request", "event.subscribe", "event.unsubscribe", "window.setTitle", "window.minimize", "window.maximize", "window.setSize", "window.startDragging", "window.startResizing", "window.close", "shell.openExternal", "shell.openPath", "shell.showInFolder", "app.singleInstance.state", "app.singleInstance.focus", "tray.show", "tray.hide", "globalShortcut.register", "globalShortcut.unregister", "updater.check", "updater.download", "http.download", "sql.drivers", "sql.open", "sql.query", "sql.execute", "sql.close", "path.dirs", "path.join", "path.normalize", "path.dirname", "path.basename", "path.extname", "path.isAbsolute", "store.get", "store.set", "store.delete", "store.clear", "store.keys", "os.getInfo", "log.write", "app.exit", "http.request", "http.transfer.start", "http.transfer.cancel", "http.cookies.get", "http.cookies.set", "http.cookies.clear", "dialog.openFolder", "dialog.openFiles", "fs.walk", "fs.scope.release", "media.probe", "media.ffmpeg.detect", "media.ffmpeg.validate", "media.ffmpeg.setPath", "media.ffmpeg.pickExecutable", "audio.devices.list", "audio.devices.set", "audio.output.getMode", "audio.output.setExclusive", "audio.eq.set", "audio.speed.set", "audio.probe", "audio.load", "audio.play", "audio.pause", "audio.stop", "audio.seek", "audio.volume.set", "audio.state.get", "window.create", "window.show", "window.hide", "window.setPosition", "window.setAlwaysOnTop", "window.setTransparent", "window.getState", "event.emit", "tray.configure", "updater.install", "app.openDevtools"
+        "ping", "capabilities.query", "app.getInfo", "fs.readText", "fs.writeText", "fs.exists", "fs.remove", "fs.readDir", "fs.mkdir", "fs.stat", "fs.appendText", "fs.copy", "fs.move", "fs.readBytes", "fs.writeBytes", "dialog.message", "dialog.confirm", "dialog.openFile", "dialog.saveFile", "clipboard.readText", "clipboard.writeText", "notification.show", "permission.request", "event.subscribe", "event.unsubscribe", "window.setTitle", "window.minimize", "window.maximize", "window.setSize", "window.startDragging", "window.startResizing", "window.close", "shell.openExternal", "shell.openPath", "shell.showInFolder", "app.singleInstance.state", "app.singleInstance.focus", "tray.show", "tray.hide", "globalShortcut.register", "globalShortcut.unregister", "updater.check", "updater.download", "http.download", "sql.drivers", "sql.open", "sql.query", "sql.execute", "sql.close", "path.dirs", "path.join", "path.normalize", "path.dirname", "path.basename", "path.extname", "path.isAbsolute", "store.get", "store.set", "store.delete", "store.clear", "store.keys", "os.getInfo", "log.write", "app.exit", "http.request", "http.transfer.start", "http.transfer.cancel", "http.cookies.get", "http.cookies.set", "http.cookies.clear", "dialog.openFolder", "dialog.openFiles", "fs.walk", "fs.scope.release", "media.probe", "media.ffmpeg.detect", "media.ffmpeg.validate", "media.ffmpeg.setPath", "media.ffmpeg.pickExecutable", "audio.devices.list", "audio.devices.set", "audio.output.getMode", "audio.output.setExclusive", "audio.eq.set", "audio.speed.set", "audio.probe", "audio.load", "audio.play", "audio.pause", "audio.stop", "audio.seek", "audio.volume.set", "audio.state.get", "window.create", "window.show", "window.hide", "window.setPosition", "window.setAlwaysOnTop", "window.setTransparent", "window.getState", "event.emit", "tray.configure", "updater.install", "app.openDevtools", "app.deepLink.getPending"
     };
     return values;
 }

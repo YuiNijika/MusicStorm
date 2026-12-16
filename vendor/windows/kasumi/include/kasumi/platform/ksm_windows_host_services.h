@@ -51,6 +51,10 @@ public:
     std::optional<std::string> OpenFile(
         const std::vector<std::string>& filters
     ) override;
+    std::optional<std::string> PickFilePath(
+        const std::vector<std::string>& filters
+    ) override;
+    std::optional<std::string> PickFolderPath() override;
     std::optional<std::string> SaveFile(
         const std::string& suggested_name
     ) override;

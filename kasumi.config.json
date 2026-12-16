@@ -84,6 +84,9 @@
         "https://p6.music.126.net",
         "https://p7.music.126.net",
         "https://p8.music.126.net"
+      ],
+      "cspSources": [
+        "https://*.music.126.net"
       ]
     },
     "shell": {
@@ -92,6 +95,19 @@
         "https://blog.miomoe.cn",
         "https://music.miomoe.cn"
       ]
+    },
+    "loading": {
+      "backgroundColor": "#09090B",
+      "cardColor": "#111114",
+      "borderColor": "#27272A",
+      "textColor": "#FAFAFA",
+      "mutedTextColor": "#A1A1AA",
+      "accentColor": "#FAFAFA",
+      "brandText": "Music Storm",
+      "eyebrow": "WEBVIEW2 RUNTIME",
+      "title": "正在启动 Music Storm",
+      "message": "WebView2 正在初始化",
+      "hint": "正在准备渲染引擎，首次启动可能需要几秒"
     }
   },
   "android": {
@@ -131,6 +147,9 @@
         "https://p6.music.126.net",
         "https://p7.music.126.net",
         "https://p8.music.126.net"
+      ],
+      "cspSources": [
+        "https://*.music.126.net"
       ]
     },
     "webview": {
