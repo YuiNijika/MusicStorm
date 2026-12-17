@@ -30,7 +30,8 @@ function SongList({
     currentTrackId,
     isPlaying,
     onPlay,
-    showSource = true,
+    // 对齐网易云资料库歌单：列表内默认不显示来源标签与逐行分割线
+    showSource = false,
     showActions = true,
     showAlbumColumn = true,
     emptyText = "暂无可播放歌曲",
@@ -46,7 +47,7 @@ function SongList({
     return (
         <div
             className={cn(
-                "apple-list-surface divide-y divide-[var(--border)] rounded-2xl p-1.5",
+                "apple-list-surface min-w-0 rounded-2xl p-1.5",
                 className,
             )}
         >
