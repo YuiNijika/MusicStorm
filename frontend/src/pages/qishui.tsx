@@ -1,8 +1,8 @@
-import { ArrowLeft, RefreshCw } from "lucide-react"
+import { RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Cover } from "@/components/music/cover"
-import { SongList } from "@/components/music/song-list"
+import { PlaylistDetailPage } from "@/components/music/playlist-detail-page"
 import { BrandSearchHeader } from "@/components/search/brand-search-header"
 import { useQishuiSession } from "@/hooks/use-qishui-session"
 import {
@@ -105,39 +105,23 @@ function QishuiPage({ onNavigate }: QishuiPageProps) {
             ) : null}
 
             {!loading && detail ? (
-                <section className="space-y-4">
-                    <div className="flex items-center gap-3">
-                        <button
-                            type="button"
-                            onClick={() => setDetail(null)}
-                            className="inline-flex size-9 items-center justify-center rounded-xl border border-[var(--border)] hover:bg-[var(--surface-fill-hover)]"
-                            aria-label="返回汽水音乐"
-                        >
-                            <ArrowLeft className="size-4" aria-hidden="true" />
-                        </button>
-                        <Cover
-                            src={detail.playlist?.coverUrl ?? ""}
-                            alt={detail.playlist?.title ?? "汽水歌单"}
-                            size="lg"
-                            className="rounded-2xl"
-                        />
-                        <div className="min-w-0">
-                            <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-                                汽水歌单
-                            </p>
-                            <h2 className="truncate text-xl font-semibold">
-                                {detail.playlist?.title ?? "歌单"}
-                            </h2>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                                {trackList.length} 首歌曲
-                            </p>
-                        </div>
-                    </div>
-                    <SongList
-                        tracks={trackList}
-                        emptyText="该歌单暂无可播放歌曲"
-                    />
-                </section>
+                <PlaylistDetailPage
+                    onBack={() => setDetail(null)}
+                    coverUrl={detail.playlist?.coverUrl ?? ""}
+                    coverAlt={detail.playlist?.title ?? "汽水歌单"}
+                    eyebrow="歌单"
+                    meta={
+                        <span className="text-[12px] text-muted-foreground">
+                            {trackList.length} 首歌曲
+                        </span>
+                    }
+                    title={detail.playlist?.title ?? "歌单"}
+                    description={detail.playlist?.description}
+                    sectionTitle="歌曲"
+                    sectionDescription={`${trackList.length} 首歌曲`}
+                    tracks={trackList}
+                    songListProps={{ emptyText: "该歌单暂无可播放歌曲" }}
+                />
             ) : null}
 
             {!loading && !detail && !error ? (

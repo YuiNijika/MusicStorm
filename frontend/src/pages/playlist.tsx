@@ -12,8 +12,8 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { ViewModeToggle } from "@/components/music/view-mode-toggle"
 import { AddToPlaylistDialog } from "@/components/music/add-to-playlist-dialog"
 import { BackButton } from "@/components/music/back-button"
-import { Cover } from "@/components/music/cover"
 import { DragList } from "@/components/music/drag-list"
+import { PlaylistDetailPage } from "@/components/music/playlist-detail-page"
 import { PlaylistDetailSkeleton } from "@/components/music/loading-skeletons"
 import { MediaCard } from "@/components/music/media-card"
 import { Section } from "@/components/music/section"
@@ -540,17 +540,13 @@ function PlaylistPage({ playlistId, onBack }: PlaylistPageProps) {
                     }
                 />
             ) : playlist ? (
-                <>
-                    <header className="flex items-start gap-4 sm:flex-row sm:items-end sm:gap-5">
-                        <Cover
-                            src={heroCover}
-                            alt={playlist.title}
-                            size="lg"
-                            className="size-28 shrink-0 rounded-[20px] shadow-[var(--shadow-card)] ring-1 ring-foreground/10 sm:size-36 sm:rounded-[24px]"
-                        />
-                        <div className="min-w-0 flex-1 space-y-1.5 pb-1 sm:space-y-2">
-                            <div className="flex flex-wrap items-center gap-2">
-                                <SourceBadge source={playlist.source} />
+                <PlaylistDetailPage
+                    coverUrl={heroCover}
+                    coverAlt={playlist.title}
+                    eyebrow={<SourceBadge source={playlist.source} />}
+                    meta={
+                        <>
+<SourceBadge source={playlist.source} />
                                 <span className="text-[12px] text-muted-foreground">
                                     {playlist.trackCount != null
                                         ? playlist.trackCount +
@@ -563,17 +559,13 @@ function PlaylistPage({ playlistId, onBack }: PlaylistPageProps) {
                                         创建者 · {playlist.creator.name || "未知"}
                                     </span>
                                 ) : null}
-                            </div>
-                            <h1 className="line-clamp-2 break-words text-[20px] font-bold leading-tight tracking-[-0.03em] sm:text-[28px] sm:leading-[1.15] sm:tracking-[-0.04em] md:font-semibold">
-                                {playlist.title}
-                            </h1>
-                            {playlist.description ? (
-                                <p className="line-clamp-2 max-w-2xl text-[12px] leading-relaxed text-muted-foreground sm:line-clamp-3 sm:text-[13px]">
-                                    {playlist.description}
-                                </p>
-                            ) : null}
-                            <div className="flex flex-wrap items-center gap-2 pt-1">
-                                {sortedTracks[0] ? (
+                        </>
+                    }
+                    title={playlist.title}
+                    description={playlist.description}
+                    actions={
+                        <>
+{sortedTracks[0] ? (
                                     <button
                                         type="button"
                                         onClick={() => {
@@ -662,9 +654,10 @@ function PlaylistPage({ playlistId, onBack }: PlaylistPageProps) {
                                         {subscribed ? "已收藏" : "收藏歌单"}
                                     </button>
                                 ) : null}
-                            </div>
-                        </div>
-                    </header>
+                        </>
+                    }
+                >
+
 
                     <Section
                         title="歌曲"
@@ -823,7 +816,7 @@ function PlaylistPage({ playlistId, onBack }: PlaylistPageProps) {
                             </div>
                         )}
                     </Section>
-                </>
+                </PlaylistDetailPage>
             ) : null}
 
             <Dialog open={editOpen} onOpenChange={setEditOpen}>
