@@ -290,8 +290,6 @@ function NeteaseAccountContent({ onLogin }: { onLogin: () => void }) {
                     />
                 </SettingsGroup>
 
-                <QishuiCheckinGroup />
-
                 {accounts.length > 0 ? (
                     <SettingsGroup
                         title="已保存账号"
@@ -375,8 +373,75 @@ function NeteaseAccountContent({ onLogin }: { onLogin: () => void }) {
     )
 }
 
+function QishuiAccountContent() {
+    const { profile, loggedIn, openLogin, logout } = useQishuiSession()
+
+    return (
+        <div className="space-y-3">
+            <SettingsGroup
+                title="汽水音乐账号"
+                description="扫码登录后同步账号歌单、资料与每日签到"
+            >
+                {loggedIn ? (
+                    <div className="flex min-h-11 flex-wrap items-center gap-3">
+                        {profile?.avatar_url ? (
+                            <img
+                                src={profile.avatar_url}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                loading="lazy"
+                                decoding="async"
+                                className="size-12 rounded-full object-cover"
+                            />
+                        ) : (
+                            <div className="flex size-12 items-center justify-center rounded-full bg-[var(--surface-fill)] text-[14px] font-medium">
+                                {profile?.nickname?.slice(0, 1) || "汽"}
+                            </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                            <p className="truncate text-[15px] font-medium tracking-[-0.01em]">
+                                {profile?.nickname || "汽水音乐已登录"}
+                            </p>
+                            <p className="truncate text-[13px] text-muted-foreground">
+                                {[
+                                    profile?.douyin_id
+                                        ? `抖音号 ${profile.douyin_id}`
+                                        : "",
+                                    profile?.is_vip
+                                        ? `VIP${profile.vip_stage ? ` · ${profile.vip_stage}` : ""}`
+                                        : "",
+                                    profile?.id ? `UID ${profile.id}` : "",
+                                ]
+                                    .filter(Boolean)
+                                    .join(" · ") || "汽水音乐账号"}
+                            </p>
+                        </div>
+                        <ActionButton variant="danger" onClick={logout}>
+                            退出登录
+                        </ActionButton>
+                    </div>
+                ) : (
+                    <>
+                        <p className="text-sm text-muted-foreground">
+                            当前未登录汽水音乐，使用汽水音乐 App 扫码登录即可同步。
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <ActionButton variant="primary" onClick={openLogin}>
+                                扫码登录汽水音乐
+                            </ActionButton>
+                        </div>
+                    </>
+                )}
+            </SettingsGroup>
+            <QishuiCheckinGroup />
+        </div>
+    )
+}
+
 function AccountTab({ onLogin }: { onLogin: () => void }) {
-    const [provider, setProvider] = useState<"netease" | "bilibili">("netease")
+    const [provider, setProvider] = useState<"netease" | "qishui" | "bilibili">(
+        "netease",
+    )
     const [bilibiliDialogOpen, setBilibiliDialogOpen] = useState(false)
     const [bilibiliAccount, setBilibiliAccount] =
         useState<BilibiliAccount | null>(null)
@@ -402,7 +467,7 @@ function AccountTab({ onLogin }: { onLogin: () => void }) {
         <div className="space-y-3">
             <TabHeader
                 title="账号"
-                description="分别管理网易云与哔哩哔哩登录状态"
+                description="分别管理网易云、汽水音乐与哔哩哔哩登录状态"
             />
             <div
                 role="tablist"
@@ -421,6 +486,15 @@ function AccountTab({ onLogin }: { onLogin: () => void }) {
                 <button
                     type="button"
                     role="tab"
+                    aria-selected={provider === "qishui"}
+                    onClick={() => setProvider("qishui")}
+                    className="apple-segmented-item flex-1 cursor-pointer text-[13px] font-medium"
+                >
+                    汽水音乐
+                </button>
+                <button
+                    type="button"
+                    role="tab"
                     aria-selected={provider === "bilibili"}
                     onClick={() => setProvider("bilibili")}
                     className="apple-segmented-item flex-1 cursor-pointer text-[13px] font-medium"
@@ -430,6 +504,8 @@ function AccountTab({ onLogin }: { onLogin: () => void }) {
             </div>
             {provider === "netease" ? (
                 <NeteaseAccountContent onLogin={onLogin} />
+            ) : provider === "qishui" ? (
+                <QishuiAccountContent />
             ) : (
                 <div className="space-y-3">
                     <SettingsGroup

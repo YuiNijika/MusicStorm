@@ -15,7 +15,6 @@ import {
 } from "lucide-react"
 
 import { NeteaseAuthDialog } from "@/components/auth/netease-auth-dialog"
-import { useFrontendMode } from "@/components/app/frontend-mode-provider"
 import { PageTitle } from "@/components/music/page-title"
 import type { TitleBarStyle } from "@/components/app/title-bar"
 import { isWebMode } from "@/lib/web-mode"
@@ -67,7 +66,6 @@ function SettingsPage({
     onOpenFeedback,
     onTabChange,
 }: SettingsPageProps) {
-    const { mode } = useFrontendMode()
     const [tab, setTab] = useState<SettingsTab>(initialTab ?? "appearance")
     const [authOpen, setAuthOpen] = useState(false)
 
@@ -77,14 +75,10 @@ function SettingsPage({
         }
     }, [initialTab])
 
-    const visibleTabs = TABS.filter((item) => {
-        if (isWebMode() && item.id === "update") {
-            return false
-        }
-        return mode === "bilibili" || mode === "qishui"
-            ? item.id !== "source" && item.id !== "account"
-            : true
-    })
+    // 设置项全局生效：音源、账号、播放等 Tab 不随当前平台模式隐藏
+    const visibleTabs = TABS.filter(
+        (item) => !(isWebMode() && item.id === "update"),
+    )
     const tabVisible = visibleTabs.some((item) => item.id === tab)
 
     useEffect(() => {
