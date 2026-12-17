@@ -52,14 +52,17 @@ function QishuiAccountMenu({
     variant = "compact",
     className,
 }: QishuiAccountMenuProps) {
-    const { profile, loginOpen, openLogin, logout } = useQishuiSession()
-    const loggedIn = Boolean(profile)
+    const { profile, loggedIn, loginOpen, openLogin, logout } = useQishuiSession()
 
     return (
         <DropdownMenu>
             <DropdownMenuTrigger
                 aria-label={loggedIn ? "汽水音乐账号" : "登录汽水音乐"}
-                title={loggedIn ? profile?.nickname ?? "汽水音乐账号" : "登录汽水音乐"}
+                title={
+                    loggedIn
+                        ? profile?.nickname ?? "汽水音乐已登录"
+                        : "登录汽水音乐"
+                }
                 className={cn(
                     variant === "compact" ? "app-rail-account" : "app-rail-account",
                     className,
