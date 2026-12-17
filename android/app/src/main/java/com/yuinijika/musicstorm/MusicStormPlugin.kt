@@ -155,6 +155,7 @@ class MusicStormPlugin : KSMPlugin {
             "netease_http_request" ->
                 neteaseHttpProxy(context, payload, generic = true)
             "qishui_http_request" -> qishuiHttpProxy(context, payload)
+            "qishui_cache_audio" -> qishuiCacheAudio(context, payload)
             "ffmpeg_detect" -> ffmpegDetect(context)
             "ffmpeg_validate" -> ffmpegValidate(context, payload)
             "ffmpeg_set_path" -> ffmpegSetPath(context, payload)
@@ -1435,6 +1436,82 @@ class MusicStormPlugin : KSMPlugin {
             referer,
             cookie
         )
+    }
+
+    private fun qishuiCacheAudio(
+        context: KSMPluginContext,
+        payload: JSONObject
+    ): JSONObject {
+        val hostServices = context.hostServices
+            ?: throw KSMHostException("NOT_SUPPORTED", "The audio cache service is not configured.")
+        val fileSystem = context.fileSystem
+            ?: throw KSMHostException("NOT_SUPPORTED", "The audio cache service is not configured.")
+        val url = payload.optString("url").trim()
+        val parsed = URL(url)
+        val host = parsed.host.lowercase(Locale.ROOT)
+        val allowed =
+            host == "douyinvod.com" || host.endsWith(".douyinvod.com") ||
+                host == "volces.com" || host.endsWith(".volces.com") ||
+                host == "bytedance.com" || host.endsWith(".bytedance.com") ||
+                host == "douyin.com" || host.endsWith(".douyin.com") ||
+                host == "qishui.com" || host.endsWith(".qishui.com")
+        if (parsed.protocol != "https" || !allowed) {
+            throw KSMHostException("INVALID_ARGS", "音频地址不允许。")
+        }
+        var trackId = payload.optString("trackId").trim().ifEmpty { "audio" }
+        if (!trackId.matches(Regex("[0-9A-Za-z_-]+"))) {
+            throw KSMHostException("INVALID_ARGS", "曲目编号无效。")
+        }
+        var extension = payload.optString("extension").trim().lowercase(Locale.ROOT)
+        if (extension != "m4a" && extension != "mp3" && extension != "flac" && extension != "aac") {
+            extension = "m4a"
+        }
+        var quality = payload.optString("quality").trim()
+        if (!quality.matches(Regex("[0-9A-Za-z-]*"))) quality = ""
+        val suffix = if (quality.isEmpty()) "" else "-$quality"
+        val path = "app://cache/qishui/$trackId$suffix.$extension"
+        val existing = fileSystem.stat(path)
+        if (existing != null &&
+            existing.kind == dev.kasumi.app.bridge.KSMFileKind.FILE &&
+            existing.size > 0L
+        ) {
+            return JSONObject().put("path", path).put("reused", true)
+        }
+        val userAgent =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+        val attempts = listOf(
+            listOf(
+                KSMHttpHeader("User-Agent", userAgent),
+                KSMHttpHeader("Referer", "https://www.douyin.com/"),
+                KSMHttpHeader("Origin", "https://www.douyin.com"),
+                KSMHttpHeader("Accept", "*/*")
+            ),
+            listOf(
+                KSMHttpHeader("User-Agent", userAgent),
+                KSMHttpHeader("Referer", "https://www.qishui.com/"),
+                KSMHttpHeader("Origin", "https://www.qishui.com"),
+                KSMHttpHeader("Accept", "*/*")
+            ),
+            listOf(
+                KSMHttpHeader("User-Agent", userAgent),
+                KSMHttpHeader("Accept", "*/*")
+            )
+        )
+        for (headers in attempts) {
+            val downloaded = hostServices.downloadTrusted(
+                url,
+                path,
+                true,
+                context.requestId,
+                headers,
+                listOf("douyinvod.com", "volces.com", "bytedance.com", "douyin.com", "qishui.com")
+            )
+            if (downloaded != null) {
+                return JSONObject().put("path", path).put("reused", false)
+            }
+        }
+        throw KSMHostException("IO_ERROR", "下载汽水音乐音频失败")
     }
 
     private fun qishuiHttpProxy(

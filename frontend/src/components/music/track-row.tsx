@@ -553,7 +553,7 @@ const TrackRow = memo(function TrackRow({
                         ) : null}
                     </p>
                 </div>
- {showSource && !(actions && isLocal) ? (
+ {showSource && !(actions && isLocal) && !isQishui ? (
                     <span className="flex shrink-0 items-center">
                         <SourceBadge source={track.source} />
                     </span>
@@ -631,13 +631,8 @@ const TrackRow = memo(function TrackRow({
                     <span className="size-8 shrink-0" aria-hidden />
                 )
             ) : actions && isQishui ? (
-                showSource ? (
-                    <span className="flex size-8 shrink-0 items-center justify-center">
-                        <SourceBadge source="qishui" />
-                    </span>
-                ) : (
-                    <span className="size-8 shrink-0" aria-hidden />
-                )
+                // 汽水歌曲行不显示来源标签，保持与网易云歌单相同排版
+                <span className="size-8 shrink-0" aria-hidden />
             ) : null}
 
             {hasTrailing ? (

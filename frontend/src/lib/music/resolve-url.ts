@@ -18,7 +18,7 @@ import {
 import { fetchSongUrl } from "@/lib/netease/track"
 import type { Track } from "@/lib/types"
 import { isWebMode } from "@/lib/web-mode"
-import { fetchQishuiAudioUrl } from "@/lib/qishui/client"
+import { fetchQishuiPlaybackSource } from "@/lib/qishui/client"
 
 export type ResolvePlayableResult =
     | {
@@ -182,8 +182,16 @@ async function resolvePlayableUrl(track: Track): Promise<ResolvePlayableResult> 
 
     if (track.source === "qishui") {
         try {
-            const url = await fetchQishuiAudioUrl(track.id)
-            return { ok: true, url, track }
+            const source = await fetchQishuiPlaybackSource(track.id)
+            if (source.path) {
+                return {
+                    ok: true,
+                    url: convertFileSrc(source.path),
+                    filePath: source.path,
+                    track,
+                }
+            }
+            return { ok: true, url: source.url, track }
         } catch (error) {
             return {
                 ok: false,

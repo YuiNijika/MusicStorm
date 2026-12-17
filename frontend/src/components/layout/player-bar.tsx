@@ -375,9 +375,11 @@ function PlayerBar({ onOpenFullPlayer }: PlayerBarProps) {
                                                 <p className="min-w-0 truncate text-[15px] font-semibold tracking-[-0.01em] md:text-[13px]">
                                                     {currentTrack.title}
                                                 </p>
-                                                <span className="flex shrink-0 items-center">
-                                                    <SourceBadge source={currentTrack.source} />
-                                                </span>
+                                                {currentTrack.source !== "qishui" ? (
+                                                    <span className="flex shrink-0 items-center">
+                                                        <SourceBadge source={currentTrack.source} />
+                                                    </span>
+                                                ) : null}
                                             </button>
                                             <p className="mt-0.5 min-w-0 truncate text-[13px] text-muted-foreground md:text-[12px]">
                                                 {canOpenArtist ? (

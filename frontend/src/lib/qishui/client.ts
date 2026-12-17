@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core"
 import type { Playlist, Track } from "@/lib/types"
 import {
     builtinAudioUrl,
@@ -337,6 +338,32 @@ async function fetchQishuiAudioUrl(trackId: string): Promise<string> {
     return upgradeUrl(url)
 }
 
+async function fetchQishuiPlaybackSource(
+    trackId: string,
+): Promise<{ url: string; path?: string }> {
+    const url = await fetchQishuiAudioUrl(trackId)
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+        try {
+            let extension = "m4a"
+            try {
+                const pathname = new URL(url).pathname.toLowerCase()
+                const match = /\.(m4a|mp3|flac|aac)$/.exec(pathname)
+                if (match?.[1]) extension = match[1]
+            } catch {
+                // 保持默认 m4a
+            }
+            const cached = await invoke<{ path?: string; reused?: boolean }>(
+                "qishui_cache_audio",
+                { url, trackId, extension },
+            )
+            if (cached?.path) return { url, path: cached.path }
+        } catch (error) {
+            console.warn("[汽水音乐] 音频缓存失败，回退直连地址", error)
+        }
+    }
+    return { url }
+}
+
 async function fetchQishuiLyric(trackId: string): Promise<string> {
     try {
         if (useBuiltinQishui()) {
@@ -356,6 +383,7 @@ async function fetchQishuiLyric(trackId: string): Promise<string> {
 export {
     fetchQishuiAudioUrl,
     fetchQishuiLyric,
+    fetchQishuiPlaybackSource,
     fetchQishuiPlaylist,
     fetchQishuiRecommendedPlaylists,
     normalizeQishuiPlaylist,

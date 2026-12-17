@@ -2044,6 +2044,115 @@ inline Json MusicStormPlugin::Dispatch(
         }
         return Json{{"path", path}, {"reused", false}};
     }
+    if (name == "qishui_cache_audio") {
+        if (!context.host_services || !context.file_system) {
+            throw KSMHostException(
+                "NOT_SUPPORTED",
+                "The audio cache service is not configured."
+            );
+        }
+        const std::string url = Trimmed(RequiredString(payload, "url"));
+        const auto parsed = KSMUrlPolicy::ParseHttpUrl(url, true);
+        if (!parsed) {
+            throw KSMHostException("INVALID_ARGS", "音频地址无效");
+        }
+        const std::string host = LowerAscii(parsed->origin.host);
+        const bool audio_host =
+            host == "douyinvod.com" ||
+            host.ends_with(".douyinvod.com") ||
+            host == "volces.com" ||
+            host.ends_with(".volces.com") ||
+            host == "bytedance.com" ||
+            host.ends_with(".bytedance.com") ||
+            host == "douyin.com" ||
+            host.ends_with(".douyin.com") ||
+            host == "qishui.com" ||
+            host.ends_with(".qishui.com");
+        if (!audio_host) {
+            throw KSMHostException(
+                "PERMISSION_DENIED",
+                "音频地址不在汽水媒体域名内"
+            );
+        }
+        std::string track_id = Trimmed(StringField(payload, "trackId"));
+        if (track_id.empty()) track_id = "audio";
+        for (const char ch : track_id) {
+            if (!((ch >= '0' && ch <= '9') ||
+                  (ch >= 'a' && ch <= 'z') ||
+                  (ch >= 'A' && ch <= 'Z') ||
+                  ch == '-' || ch == '_')) {
+                throw KSMHostException("INVALID_ARGS", "曲目编号无效");
+            }
+        }
+        std::string extension = LowerAscii(Trimmed(StringField(payload, "extension")));
+        if (extension != "m4a" && extension != "mp3" &&
+            extension != "flac" && extension != "aac") {
+            extension = "m4a";
+        }
+        std::string quality = Trimmed(StringField(payload, "quality"));
+        for (const char ch : quality) {
+            if (!((ch >= '0' && ch <= '9') ||
+                  (ch >= 'a' && ch <= 'z') ||
+                  (ch >= 'A' && ch <= 'Z') ||
+                  ch == '-')) {
+                quality.clear();
+                break;
+            }
+        }
+        const std::string suffix = quality.empty() ? "" : "-" + quality;
+        const std::string path = "app://cache/qishui/" + track_id + suffix + "." + extension;
+        if (const auto metadata = context.file_system->Stat(path);
+            metadata && metadata->kind == KSMFileKind::File &&
+            metadata->size > 0) {
+            return Json{{"path", path}, {"reused", true}};
+        }
+        const std::string user_agent =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/134.0.0.0 Safari/537.36";
+        const std::vector<std::vector<KSMHttpHeader>> attempts = {
+            {
+                {"User-Agent", user_agent},
+                {"Referer", "https://www.douyin.com/"},
+                {"Origin", "https://www.douyin.com"},
+                {"Accept", "*/*"}
+            },
+            {
+                {"User-Agent", user_agent},
+                {"Referer", "https://www.qishui.com/"},
+                {"Origin", "https://www.qishui.com"},
+                {"Accept", "*/*"}
+            },
+            {
+                {"User-Agent", user_agent},
+                {"Accept", "*/*"}
+            }
+        };
+        for (const auto& headers : attempts) {
+            const auto downloaded = context.host_services->DownloadTrusted(
+                url,
+                path,
+                true,
+                context.request_id,
+                headers,
+                {
+                    "douyinvod.com",
+                    "volces.com",
+                    "bytedance.com",
+                    "douyin.com",
+                    "qishui.com"
+                }
+            );
+            if (downloaded) {
+                return Json{{"path", path}, {"reused", false}};
+            }
+        }
+        throw KSMHostException(
+            "IO_ERROR",
+            "下载汽水音乐音频失败"
+        );
+    }
+
     if (name == "qishui_http_request") {
         if (!context.host_services) {
             throw KSMHostException(
