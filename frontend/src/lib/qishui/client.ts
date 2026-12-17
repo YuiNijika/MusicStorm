@@ -552,7 +552,9 @@ async function qishuiAuthQrcodeStatus(token: string): Promise<{
         const data = (await builtinAll.authQrcodeStatus(token)) as Record<string, unknown>
         const auth = (data.auth ?? {}) as Record<string, unknown>
         const sessionid = String(auth.sessionid ?? "")
-        if (sessionid && !getQishuiCookie()) setQishuiCookie(`sessionid=${sessionid}`)
+        if (sessionid && sessionid !== "__confirmed__" && !getQishuiCookie()) {
+            setQishuiCookie(`sessionid=${sessionid}`)
+        }
         return {
             status: canonicalQrStatus(data.status),
             error_code: Number(data.error_code ?? 0) || 0,

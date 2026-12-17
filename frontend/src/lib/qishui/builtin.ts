@@ -241,7 +241,7 @@ async function nativeRequest(url: string, options: RequestOptions = {}): Promise
         logQishuiAuth(`${method} ${target.pathname}`, {
             httpStatus: response?.status,
             responseCookies: Array.isArray(response?.cookies) ? response.cookies : [],
-            responseCookieNames: cookieDebugNames(response?.cookies ?? []),
+            responseCookieNames: cookieDebugNames(response?.cookies ?? []).join(", ") || "(none)",
             bodyKeys: Object.keys(data),
             errorCode: data.error_code ?? (asRecord(data.data).error_code ?? undefined),
             description: data.description ?? asRecord(data.data).description,
@@ -710,7 +710,7 @@ function mergeCookieStrings(...values: string[]): string {
 
 function sessionIdFromCookieString(cookie: string): string {
     const pairs = cookie.split(";").map((part) => part.trim()).filter(Boolean)
-    for (const key of ["sessionid", "sid_tt", "passport_assist_user", "sessionid_ss", "sid_guard"]) {
+    for (const key of ["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss", "passport_assist_user"]) {
         for (const pair of pairs) {
             const eq = pair.indexOf("=")
             if (eq <= 0) continue
@@ -720,6 +720,14 @@ function sessionIdFromCookieString(cookie: string): string {
             }
         }
     }
+    // 兜底：上游登录 Cookie 命名可能变化，优先识别 session/sid/uid_tt 前缀的会话字段
+    for (const pair of pairs) {
+        const eq = pair.indexOf("=")
+        if (eq <= 0) continue
+        const name = pair.slice(0, eq).trim().toLowerCase()
+        const value = pair.slice(eq + 1).trim()
+        if (value && /^(session|sid|uid_tt)/.test(name)) return value
+    }
     return ""
 }
 
@@ -727,7 +735,7 @@ function extractSessionId(cookies: string[], data: JsonRecord, body: JsonRecord)
     const cookieString = mergeCookieStrings(...cookies)
     const fromCookie = sessionIdFromCookieString(cookieString)
     if (fromCookie) return fromCookie
-    for (const key of ["sessionid", "sid_tt", "passport_assist_user", "sessionid_ss", "sid_guard"]) {
+    for (const key of ["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss", "passport_assist_user"]) {
         const value = data[key] ?? body[key]
         if (typeof value === "string" && value) return value
     }
@@ -843,30 +851,41 @@ async function authQrcodeStatus(token: string): Promise<JsonRecord> {
     const sessionCookie = sessionid
         ? mergeCookieStrings(mergedCookie, `sessionid=${sessionid}`)
         : mergedCookie
+    const rawStatus = data.status ?? response.data.status ?? ""
+    const canonicalStatus = canonicalQrStatus(rawStatus)
+    // 上游 confirmed 下发的登录 Cookie 名称并不固定：确认成功即保存整组 Cookie，
+    // 后续通过 /luna/pc/me 实际校验登录态，避免因未命中固定名称丢失会话。
     if (sessionid) {
         setStoredQishuiCookie(sessionCookie)
+    } else if (canonicalStatus === "confirmed" && mergedCookie) {
+        setStoredQishuiCookie(mergedCookie)
     }
-    const rawStatus = data.status ?? response.data.status ?? ""
+    const authSessionId =
+        sessionid || (canonicalStatus === "confirmed" && mergedCookie ? "__confirmed__" : "")
     logQishuiAuth("check_qrconnect 解析", {
         rawStatus: String(rawStatus ?? ""),
-        canonicalStatus: canonicalQrStatus(rawStatus),
+        canonicalStatus,
         errorCode: Number(data.error_code ?? response.data.error_code ?? 0) || 0,
-        responseCookieNames: cookieDebugNames(response.cookies),
-        mergedCookieNames: cookieDebugNames(mergedCookie),
-        sessionCookie: sessionid ? `found(${cookieDebugNames(`sessionid=${sessionid}`).join(",")}, len=${sessionid.length})` : "missing",
-        bodyCookieNames: cookieDebugNames(
-            ["sessionid", "sid_tt", "passport_assist_user", "sessionid_ss", "sid_guard"]
-                .filter((key) => typeof data[key] === "string" && data[key])
-                .map((key) => `${key}=x`),
-        ),
+        responseCookieNames: cookieDebugNames(response.cookies).join(", ") || "(none)",
+        mergedCookieNames: cookieDebugNames(mergedCookie).join(", ") || "(none)",
+        mergedCookie: mergedCookie || "(empty)",
+        sessionCookie: sessionid
+            ? "found"
+            : canonicalStatus === "confirmed" && mergedCookie
+              ? "saved-full-cookie"
+              : "missing",
+        bodyCookieKeys:
+            Object.keys(data)
+                .filter((key) => /session|sid|uid|passport|ticket/i.test(key))
+                .join(", ") || "(none)",
     })
     return {
         ...response.data,
-        status: canonicalQrStatus(rawStatus),
+        status: canonicalStatus,
         raw_status: String(rawStatus ?? ""),
         error_code: Number(data.error_code ?? response.data.error_code ?? 0) || 0,
         scan_app_id: Number(data.scan_app_id ?? 0) || 0,
-        auth: { aid: QISHUI_AID, sessionid },
+        auth: { aid: QISHUI_AID, sessionid: authSessionId },
     }
 }
 
