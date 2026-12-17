@@ -199,6 +199,23 @@ function parseBody(text: string): JsonRecord {
     }
 }
 
+function cookieDebugNames(values: string[] | string): string[] {
+    const list = Array.isArray(values) ? values : [values]
+    const names: string[] = []
+    for (const raw of list) {
+        for (const part of String(raw || "").split(";")) {
+            const trimmed = part.trim()
+            const eq = trimmed.indexOf("=")
+            if (eq > 0) names.push(trimmed.slice(0, eq).trim())
+        }
+    }
+    return [...new Set(names)]
+}
+
+function logQishuiAuth(step: string, payload: Record<string, unknown>): void {
+    console.info(`[汽水登录] ${step}`, payload)
+}
+
 async function nativeRequest(url: string, options: RequestOptions = {}): Promise<{
     status: number
     data: JsonRecord
@@ -220,6 +237,16 @@ async function nativeRequest(url: string, options: RequestOptions = {}): Promise
     if (options.cookie) payload.cookie = options.cookie
     const response = await invoke<NativeResponse>("qishui_http_request", payload)
     const data = parseBody(response?.body ?? "")
+    if (target.pathname.includes("/passport/")) {
+        logQishuiAuth(`${method} ${target.pathname}`, {
+            httpStatus: response?.status,
+            responseCookies: Array.isArray(response?.cookies) ? response.cookies : [],
+            responseCookieNames: cookieDebugNames(response?.cookies ?? []),
+            bodyKeys: Object.keys(data),
+            errorCode: data.error_code ?? (asRecord(data.data).error_code ?? undefined),
+            description: data.description ?? asRecord(data.data).description,
+        })
+    }
     if (!response || response.status < 200 || response.status >= 300) {
         const message =
             typeof data.message === "string"
@@ -733,6 +760,13 @@ async function authQrcode(): Promise<JsonRecord> {
     if (response.cookies.length) {
         authQrcodeCookies.set(token, response.cookies.join("; "))
     }
+    logQishuiAuth("get_qrcode 解析", {
+        token: token ? `ok(${token.length})` : "missing",
+        cookieNames: cookieDebugNames(response.cookies),
+        cookieCount: response.cookies.length,
+        indexToken: typeof data.qrcode_index_url === "string" ? "from_url" : "from_data",
+        copywriting: String(data.copywriting ?? "").slice(0, 120),
+    })
     let indexToken = token
     if (typeof data.qrcode_index_url === "string" && data.qrcode_index_url) {
         try {
@@ -813,6 +847,19 @@ async function authQrcodeStatus(token: string): Promise<JsonRecord> {
         setStoredQishuiCookie(sessionCookie)
     }
     const rawStatus = data.status ?? response.data.status ?? ""
+    logQishuiAuth("check_qrconnect 解析", {
+        rawStatus: String(rawStatus ?? ""),
+        canonicalStatus: canonicalQrStatus(rawStatus),
+        errorCode: Number(data.error_code ?? response.data.error_code ?? 0) || 0,
+        responseCookieNames: cookieDebugNames(response.cookies),
+        mergedCookieNames: cookieDebugNames(mergedCookie),
+        sessionCookie: sessionid ? `found(${cookieDebugNames(`sessionid=${sessionid}`).join(",")}, len=${sessionid.length})` : "missing",
+        bodyCookieNames: cookieDebugNames(
+            ["sessionid", "sid_tt", "passport_assist_user", "sessionid_ss", "sid_guard"]
+                .filter((key) => typeof data[key] === "string" && data[key])
+                .map((key) => `${key}=x`),
+        ),
+    })
     return {
         ...response.data,
         status: canonicalQrStatus(rawStatus),
