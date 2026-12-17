@@ -62,8 +62,9 @@ function QishuiSessionProvider({ children }: { children: ReactNode }) {
             } catch {
                 setMyPlaylists([])
             }
-        } catch {
+        } catch (error) {
             // 网络抖动时不主动清除刚扫码成功的登录 Cookie，避免登录态被误清
+            console.warn("[汽水登录] 账号资料刷新失败", error)
             setProfile(null)
             setMyPlaylists([])
         }

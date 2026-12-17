@@ -142,6 +142,62 @@ function passportCommonParams(): Record<string, QueryValue> {
     }
 }
 
+function apiCommonParams(): Record<string, QueryValue> {
+    const deviceId = storedId(DEVICE_KEY, 16)
+    return {
+        aid: QISHUI_AID,
+        app_name: "luna_pc",
+        region: "cn",
+        geo_region: "cn",
+        os_region: "cn",
+        sim_region: "",
+        device_id: deviceId,
+        cdid: storedUuid(CDID_KEY),
+        iid: storedId(INSTALL_KEY, 16),
+        version_name: QISHUI_PC_VERSION,
+        version_code: QISHUI_PC_VERSION,
+        channel: "official",
+        build_mode: "master",
+        network_carrier: "",
+        ac: "wifi",
+        tz_name: "Asia/Shanghai",
+        resolution: "",
+        device_platform: "windows",
+        device_type: "Windows",
+        os_version: "Windows 10 Pro",
+        fp: deviceId,
+    }
+}
+
+async function apiGet(
+    path: string,
+    query: Record<string, QueryValue>,
+    cookie: string,
+): Promise<{ data: JsonRecord; statusCode: number }> {
+    const response = await nativeRequest(`${PC_API}${path}`, {
+        method: "GET",
+        query,
+        headers: {
+            Accept: "application/json",
+            "x-luna-is-local-user": cookie ? "1" : "0",
+        },
+        userAgent: UA_PC,
+        cookie,
+    })
+    const statusCode = Number(response.data.status_code ?? 0) || 0
+    return { data: response.data, statusCode }
+}
+
+function apiErrorMessage(data: JsonRecord): string {
+    const info = asRecord(data.status_info)
+    return String(
+        data.status_msg ??
+            data.message ??
+            info.message ??
+            (data.status_code !== undefined ? `status_code=${String(data.status_code)}` : ""),
+    )
+}
+
 function canonicalQrStatus(raw: unknown): string {
     const value = String(raw ?? "").trim().toLowerCase()
     if (value === "1" || value === "new" || value === "waiting") return "waiting"
@@ -889,37 +945,91 @@ async function authQrcodeStatus(token: string): Promise<JsonRecord> {
     }
 }
 
+function pickAvatarUrl(value: unknown, size = 400): string {
+    if (!value) return ""
+    if (typeof value === "string") return value
+    const record = asRecord(value)
+    const uri = typeof record.uri === "string" ? record.uri : ""
+    const urls = asArray(record.urls)
+    if (uri && urls.length > 0) {
+        const base = `${String(urls[0] ?? "")}${uri}`
+        const prefix = typeof record.template_prefix === "string" ? record.template_prefix.trim() : ""
+        return `${base}~${prefix ? `${prefix}-crop-center:${size}:${size}.jpg` : `c5_${size}x${size}.jpg`}`
+    }
+    return String(record.url ?? urls[0] ?? record.cover_url ?? "")
+}
+
 function normalizeProfile(data: JsonRecord): JsonRecord {
     const info = asRecord(data.my_info ?? data.user ?? data)
+    const avatar = pickAvatarUrl(
+        info.larger_avatar_url ??
+            info.medium_avatar_url ??
+            info.thumb_avatar_url ??
+            info.avatar_url ??
+            info.avatar,
+    )
     return {
-        id: String(info.id ?? ""),
-        nickname: String(info.nickname ?? info.name ?? ""),
-        douyin_id: String(info.douyin_id ?? ""),
+        id: String(info.id ?? info.uid ?? ""),
+        nickname: String(info.nickname ?? info.name ?? info.public_name ?? ""),
+        douyin_id: String(info.douyin_id ?? info.unique_id ?? info.short_id ?? ""),
         is_vip: Boolean(info.is_vip),
         vip_stage: String(info.vip_stage ?? ""),
-        avatar_url: String(
-            info.avatar_url ??
-                asArray(asRecord(info.avatar).url_list)[0] ??
-                "",
-        ),
+        avatar_url: avatar,
     }
+}
+
+async function accountGetWithFallback(
+    paths: string[],
+    query: Record<string, QueryValue>,
+    cookie: string,
+): Promise<JsonRecord> {
+    let lastData: JsonRecord = {}
+    for (const path of paths) {
+        const result = await apiGet(path, query, cookie)
+        lastData = result.data
+        const failed =
+            result.statusCode !== 0 ||
+            (Object.keys(result.data).length === 0)
+        logQishuiAuth(`账号接口 ${path}`, {
+            statusCode: result.statusCode,
+            bodyKeys: Object.keys(result.data),
+            message: apiErrorMessage(result.data),
+        })
+        if (!failed) return result.data
+    }
+    return lastData
 }
 
 async function authMe(): Promise<JsonRecord> {
     const cookie = getStoredQishuiCookie()
     if (!cookie) throw new Error("Cookie 或 sessionid 不能为空")
-    const body = (await pcGet("/luna/pc/me", { aid: PASSPORT_FIXED.aid }, cookie)).data
-    return { profile: normalizeProfile(body), upstream: body }
+    const body = await accountGetWithFallback(["/luna/pc/me", "/luna/me"], apiCommonParams(), cookie)
+    const profile = normalizeProfile(body)
+    logQishuiAuth("authMe 资料解析", {
+        hasMyInfo: Boolean(body.my_info),
+        profile: {
+            id: profile.id,
+            nickname: profile.nickname,
+            douyin_id: profile.douyin_id,
+            is_vip: profile.is_vip,
+            vip_stage: profile.vip_stage,
+            avatar_url: profile.avatar_url,
+        },
+    })
+    if (!profile.id && !profile.nickname) {
+        throw new Error(apiErrorMessage(body) || "汽水音乐账号资料为空")
+    }
+    return { profile, upstream: body }
 }
 
 async function mePlaylists(): Promise<JsonRecord> {
     const cookie = getStoredQishuiCookie()
     if (!cookie) throw new Error("Cookie 或 sessionid 不能为空")
-    const body = (await pcGet("/luna/pc/me/playlist", {
-        aid: PASSPORT_FIXED.aid,
-        iid: PASSPORT_FIXED.iid,
-        version_code: QISHUI_PC_VERSION,
-    }, cookie)).data
+    const body = await accountGetWithFallback(
+        ["/luna/pc/me/playlist", "/luna/me/playlist"],
+        { ...apiCommonParams(), cursor: "0", count: 50 },
+        cookie,
+    )
     return {
         playlists: asArray(body.playlists).map((item) => unwrapPlaylist(item)).filter((item): item is RawPlaylist => item !== null),
         total_num: Number(body.total_num ?? 0) || 0,
@@ -930,7 +1040,11 @@ async function mePlaylists(): Promise<JsonRecord> {
 async function meCollectionMixed(): Promise<JsonRecord> {
     const cookie = getStoredQishuiCookie()
     if (!cookie) throw new Error("Cookie 或 sessionid 不能为空")
-    const body = (await pcGet("/luna/pc/me/collection/mixed", { aid: PASSPORT_FIXED.aid }, cookie)).data
+    const body = await accountGetWithFallback(
+        ["/luna/pc/me/collection/mixed", "/luna/me/collection/mixed"],
+        apiCommonParams(),
+        cookie,
+    )
     return {
         mixed_collections: asArray(body.mixed_collections).map((item) => {
             const record = asRecord(item)
