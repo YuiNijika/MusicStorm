@@ -3,6 +3,7 @@ import { LogIn, LogOut, User } from "lucide-react"
 import {
     DropdownMenu,
     DropdownMenuContent,
+    DropdownMenuGroup,
     DropdownMenuItem,
     DropdownMenuLabel,
     DropdownMenuSeparator,
@@ -91,18 +92,20 @@ function QishuiAccountMenu({
             >
                 {loggedIn ? (
                     <>
-                        <DropdownMenuLabel>
-                            <span className="block truncate text-[13px] font-medium">
-                                {profile?.nickname || "汽水音乐用户"}
-                            </span>
-                            <span className="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">
-                                {profile?.douyin_id
-                                    ? `抖音号 ${profile.douyin_id}`
-                                    : profile?.is_vip
-                                      ? "汽水音乐会员"
-                                      : "汽水音乐已登录"}
-                            </span>
-                        </DropdownMenuLabel>
+                        <DropdownMenuGroup>
+                            <DropdownMenuLabel>
+                                <span className="block truncate text-[13px] font-medium">
+                                    {profile?.nickname || "汽水音乐用户"}
+                                </span>
+                                <span className="mt-0.5 block truncate text-[11px] font-normal text-muted-foreground">
+                                    {profile?.douyin_id
+                                        ? `抖音号 ${profile.douyin_id}`
+                                        : profile?.is_vip
+                                          ? "汽水音乐会员"
+                                          : "汽水音乐已登录"}
+                                </span>
+                            </DropdownMenuLabel>
+                        </DropdownMenuGroup>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                             onClick={logout}
