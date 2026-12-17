@@ -641,6 +641,33 @@ async function qishuiMeCollectionMixed(): Promise<unknown> {
     return qishuiRequest("me/collection/mixed", {})
 }
 
+async function qishuiDailyCheckin(): Promise<{
+    ok: boolean
+    state: "success" | "already" | "failed"
+    message: string
+}> {
+    if (!useBuiltinQishui()) {
+        throw new Error("汽水音乐自动签到需在桌面/移动应用内使用")
+    }
+    const result = (await builtinAll.dailyCheckin()) as {
+        ok?: boolean
+        state?: "success" | "already" | "failed"
+        message?: string
+    }
+    return {
+        ok: result?.ok !== false,
+        state: result?.state ?? "success",
+        message: result?.message ?? "签到成功",
+    }
+}
+
+async function qishuiCheckinStatus(): Promise<Record<string, unknown>> {
+    if (!useBuiltinQishui()) {
+        throw new Error("汽水音乐签到状态需在桌面/移动应用内查询")
+    }
+    return (await builtinAll.checkinStatus()) as Record<string, unknown>
+}
+
 function qishuiLogout(): void {
     setQishuiCookie("")
 }
@@ -841,6 +868,8 @@ export {
     qishuiArtistDetail,
     qishuiArtistTracks,
     qishuiCallEndpoint,
+    qishuiCheckinStatus,
+    qishuiDailyCheckin,
     qishuiCollectAlbums,
     qishuiCollectArtists,
     qishuiCollectPlaylists,

@@ -347,17 +347,17 @@ async function callQishuiEndpoint(
             Accept: "application/json",
             "x-luna-is-local-user": cookie ? "1" : "0",
         }
-        if (payloadBody && Object.keys(payloadBody).length > 0) {
+        const sendJsonBody =
+            method === "POST" ||
+            (payloadBody !== undefined && Object.keys(payloadBody).length > 0)
+        if (sendJsonBody) {
             headers["Content-Type"] = "application/json; charset=utf-8"
         }
         try {
             const response = await nativeRequest(`${PC_API}${path}`, {
                 method: method as "GET" | "POST" | "DELETE",
                 query,
-                body:
-                    payloadBody && Object.keys(payloadBody).length > 0
-                        ? JSON.stringify(payloadBody)
-                        : undefined,
+                body: sendJsonBody ? JSON.stringify(payloadBody ?? {}) : undefined,
                 headers,
                 userAgent: UA_PC,
                 cookie,
@@ -1606,6 +1606,47 @@ async function getComment(params: JsonRecord = {}): Promise<JsonRecord> {
     return callQishuiEndpoint("GetComment", params)
 }
 
+async function dailyCheckin(): Promise<JsonRecord> {
+    if (!getStoredQishuiCookie()) throw new Error("请先登录汽水音乐")
+    // VIP 天天送每日签到/领取（幂等：重复调用由上游返回已领取提示）
+    const data = await callQishuiEndpoint("ApplyFreeVip", {})
+    const statusInfo = asRecord(data.status_info)
+    const toast = String(
+        data.toast ?? statusInfo.status_msg ?? data.message ?? "",
+    ).trim()
+    const apply = asRecord(data.apply_status)
+    const already =
+        /已领|已签|重复|明天|已参与|已获得|already/i.test(toast) ||
+        (typeof apply.status === "number" && apply.status > 0 && /已/.test(toast))
+    return {
+        ok: true,
+        state: already ? "already" : "success",
+        message: toast || (already ? "今日已签到" : "签到成功"),
+        raw: data,
+    }
+}
+
+async function checkinStatus(): Promise<JsonRecord> {
+    const cookie = getStoredQishuiCookie()
+    if (!cookie) throw new Error("请先登录汽水音乐")
+    const data = await callQishuiEndpoint("GetMySubscription", {
+        redeem_token: "",
+        first_req: false,
+    })
+    const detail = asRecord(data.free_vip_activity_detail)
+    const dates = asArray(detail.redeem_calendar_dates).map((item) => {
+        const record = asRecord(item)
+        return { date: String(record.date ?? ""), status: Number(record.status ?? 0) || 0 }
+    })
+    const today = String(new Date().getDate())
+    return {
+        today_status: dates.find((item) => item.date === today)?.status ?? 0,
+        activity_stage: detail.activity_stage ?? 0,
+        redeem_calendar_dates: dates,
+        upstream: data,
+    }
+}
+
 function shareResolve(input: string): JsonRecord {
     const trackId = /[?&]track_id=(\d+)/.exec(input)?.[1] ?? /(?:track|song)\/(\d+)/.exec(input)?.[1] ?? (/^\d{6,}$/.test(input.trim()) ? input.trim() : "")
     const playlistId = /[?&]playlist_id=(\d+)/.exec(input)?.[1] ?? /(?:playlist|list)\/(\d+)/.exec(input)?.[1] ?? ""
@@ -1659,6 +1700,8 @@ export {
     authMe,
     authQrcode,
     authQrcodeStatus,
+    checkinStatus,
+    dailyCheckin,
     QISHUI_ENDPOINT_DATA,
     QISHUI_ENDPOINT_NAMES,
     QishuiEndpointError,

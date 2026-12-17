@@ -10,6 +10,7 @@ import {
 } from "@/lib/bilibili/auth"
 import { bilibiliImageReferrerPolicy } from "@/lib/bilibili/image"
 import { useNeteaseSession } from "@/hooks/use-netease-session"
+import { useQishuiSession } from "@/hooks/use-qishui-session"
 import {
     formatError,
     notifyInfo,
@@ -24,6 +25,14 @@ import {
     type SigninLogEntry,
 } from "@/lib/netease/daily-signin"
 import { openNeteaseRegister } from "@/lib/netease/open-register"
+import {
+    QISHUI_CHECKIN_EVENT,
+    performQishuiCheckin,
+    readAutoCheckinEnabled as readQishuiAutoCheckinEnabled,
+    readCheckinEntry as readQishuiCheckinEntry,
+    setAutoCheckinEnabled as setQishuiAutoCheckinEnabled,
+    type QishuiCheckinEntry,
+} from "@/lib/qishui/daily-checkin"
 import { resolveVipTier } from "@/lib/netease/user"
 import {
     ActionButton,
@@ -35,6 +44,74 @@ import {
 function formatSigninTime(ts: number): string {
     const date = new Date(ts)
     return `${date.getMonth() + 1}月${date.getDate()}日 ${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+}
+
+function QishuiCheckinGroup() {
+    const { profile } = useQishuiSession()
+    const accountId = profile?.id ?? ""
+    const [entry, setEntry] = useState<QishuiCheckinEntry | null>(() =>
+        accountId ? readQishuiCheckinEntry(accountId) : null,
+    )
+    const [auto, setAuto] = useState(() => readQishuiAutoCheckinEnabled())
+    const [busy, setBusy] = useState(false)
+
+    useEffect(() => {
+        const sync = () => {
+            setEntry(accountId ? readQishuiCheckinEntry(accountId) : null)
+        }
+        sync()
+        window.addEventListener(QISHUI_CHECKIN_EVENT, sync)
+        return () => window.removeEventListener(QISHUI_CHECKIN_EVENT, sync)
+    }, [accountId])
+
+    async function handleCheckin() {
+        if (!accountId || busy) return
+        setBusy(true)
+        try {
+            const next = await performQishuiCheckin(accountId)
+            setEntry(next)
+            if (!next.ok) {
+                notifyInfo("汽水音乐签到未完成", { description: next.message })
+            }
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    return (
+        <SettingsGroup
+            title="汽水音乐每日签到"
+            description="自动签到跟随汽水音乐登录态，每天执行一次"
+        >
+            {accountId && entry ? (
+                <p className="text-sm text-muted-foreground">
+                    {entry.day === new Date().toLocaleDateString("sv")
+                        ? entry.ok
+                            ? `今日已签到 · ${entry.message}`
+                            : `今日签到未完成 · ${entry.message}`
+                        : `上次签到记录 ${formatSigninTime(entry.at)}`}
+                </p>
+            ) : null}
+            {accountId ? (
+                <ActionButton disabled={busy} onClick={() => void handleCheckin()}>
+                    {busy ? "签到中…" : "立即签到"}
+                </ActionButton>
+            ) : (
+                <p className="text-sm text-muted-foreground">
+                    登录汽水音乐后自动开启每日签到
+                </p>
+            )}
+            <SwitchRow
+                title="自动签到"
+                description="打开应用或跨零点后自动执行，已签到则跳过"
+                checked={auto}
+                onCheckedChange={(checked) => {
+                    setQishuiAutoCheckinEnabled(checked)
+                    setAuto(checked)
+                }}
+            />
+        </SettingsGroup>
+    )
 }
 
 function NeteaseAccountContent({ onLogin }: { onLogin: () => void }) {
@@ -212,6 +289,8 @@ function NeteaseAccountContent({ onLogin }: { onLogin: () => void }) {
                         }}
                     />
                 </SettingsGroup>
+
+                <QishuiCheckinGroup />
 
                 {accounts.length > 0 ? (
                     <SettingsGroup

@@ -18,6 +18,8 @@ import {
     mergeTranslatedLyrics,
 } from "@/lib/netease/lyric"
 import { usePlaybackTick } from "@/lib/player/playback-tick"
+import { fetchQishuiLyric } from "@/lib/qishui/client"
+import { parseQishuiKrc } from "@/lib/qishui/lyrics"
 import { PLAYER_PREFS_EVENT, getPlayerPreferences } from "@/lib/player/playback-prefs"
 import type { Track } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -250,6 +252,18 @@ function LyricsView({
                         parseLyricText(override),
                         translation ? parseLyricText(translation) : [],
                     )
+                    if (cancelled) {
+                        return
+                    }
+                    setLines(result)
+                    setStatus(result.length > 0 ? "ready" : "empty")
+                    return
+                }
+
+ if (currentTrack.source === "qishui" && /^\d+$/.test(currentTrack.id)) {
+                    const raw = await fetchQishuiLyric(currentTrack.id)
+                    const krc = parseQishuiKrc(raw)
+                    const result = krc.length > 0 ? krc : parseLyricText(raw)
                     if (cancelled) {
                         return
                     }

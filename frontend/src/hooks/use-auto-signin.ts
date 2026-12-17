@@ -1,7 +1,9 @@
 import { useEffect } from "react"
 
 import { useNeteaseSession } from "@/hooks/use-netease-session"
+import { useQishuiSession } from "@/hooks/use-qishui-session"
 import { maybeAutoSignin } from "@/lib/netease/daily-signin"
+import { maybeAutoQishuiCheckin } from "@/lib/qishui/daily-checkin"
 
 /**
  * 每日自动签到调度：
@@ -11,6 +13,8 @@ import { maybeAutoSignin } from "@/lib/netease/daily-signin"
  */
 function useAutoSignin() {
     const { ready, loggedIn, activeUserId } = useNeteaseSession()
+    const { profile: qishuiProfile } = useQishuiSession()
+    const qishuiAccountId = qishuiProfile?.id ?? ""
 
     useEffect(() => {
         if (!ready || !loggedIn || activeUserId == null) {
@@ -25,6 +29,18 @@ function useAutoSignin() {
             window.clearInterval(timer)
         }
     }, [ready, loggedIn, activeUserId])
+
+    useEffect(() => {
+        if (!qishuiAccountId) return
+        const run = () => {
+            void maybeAutoQishuiCheckin(qishuiAccountId)
+        }
+        run()
+        const timer = window.setInterval(run, 60_000)
+        return () => {
+            window.clearInterval(timer)
+        }
+    }, [qishuiAccountId])
 }
 
 export { useAutoSignin }
