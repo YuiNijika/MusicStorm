@@ -395,10 +395,41 @@ function canonicalQrStatus(raw: unknown): string {
     return "unknown"
 }
 
+function sanitizeStoredQishuiCookie(cookie: string): string {
+    if (!cookie || !cookie.includes("sessionid=")) return cookie
+    const pairs = cookie.split(";").map((part) => part.trim()).filter(Boolean)
+    const values = new Map<string, string>()
+    const order: string[] = []
+    for (const pair of pairs) {
+        const eq = pair.indexOf("=")
+        if (eq <= 0) continue
+        const name = pair.slice(0, eq).trim()
+        const value = pair.slice(eq + 1).trim()
+        if (!name) continue
+        if (!values.has(name)) order.push(name)
+        values.set(name, value)
+    }
+    const sid = values.get("sessionid")
+    if (sid) {
+        // 兼容修复前版本：曾把 sid_tt / uid_tt 等字段值伪造成 sessionid，需剔除假 Cookie 保留原始项
+        for (const alias of ["sid_tt", "sid_guard", "uid_tt", "uid_tt_ss", "passport_assist_user"]) {
+            const other = values.get(alias)
+            if (other && other === sid) {
+                values.delete("sessionid")
+                break
+            }
+        }
+    }
+    return order
+        .filter((name) => values.has(name))
+        .map((name) => `${name}=${values.get(name)}`)
+        .join("; ")
+}
+
 function getStoredQishuiCookie(): string {
     if (typeof window === "undefined") return ""
     try {
-        return window.localStorage.getItem(COOKIE_STORAGE) ?? ""
+        return sanitizeStoredQishuiCookie(window.localStorage.getItem(COOKIE_STORAGE) ?? "")
     } catch {
         return ""
     }
@@ -1105,7 +1136,7 @@ function mergeCookieStrings(...values: string[]): string {
 
 function sessionIdFromCookieString(cookie: string): string {
     const pairs = cookie.split(";").map((part) => part.trim()).filter(Boolean)
-    for (const key of ["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss", "passport_assist_user"]) {
+    for (const key of ["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "passport_assist_user"]) {
         for (const pair of pairs) {
             const eq = pair.indexOf("=")
             if (eq <= 0) continue
@@ -1115,14 +1146,6 @@ function sessionIdFromCookieString(cookie: string): string {
             }
         }
     }
-    // 兜底：上游登录 Cookie 命名可能变化，优先识别 session/sid/uid_tt 前缀的会话字段
-    for (const pair of pairs) {
-        const eq = pair.indexOf("=")
-        if (eq <= 0) continue
-        const name = pair.slice(0, eq).trim().toLowerCase()
-        const value = pair.slice(eq + 1).trim()
-        if (value && /^(session|sid|uid_tt)/.test(name)) return value
-    }
     return ""
 }
 
@@ -1130,7 +1153,7 @@ function extractSessionId(cookies: string[], data: JsonRecord, body: JsonRecord)
     const cookieString = mergeCookieStrings(...cookies)
     const fromCookie = sessionIdFromCookieString(cookieString)
     if (fromCookie) return fromCookie
-    for (const key of ["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "uid_tt", "uid_tt_ss", "passport_assist_user"]) {
+    for (const key of ["sessionid", "sessionid_ss", "sid_tt", "sid_guard", "passport_assist_user"]) {
         const value = data[key] ?? body[key]
         if (typeof value === "string" && value) return value
     }
@@ -1243,16 +1266,11 @@ async function authQrcodeStatus(token: string): Promise<JsonRecord> {
     )
     if (mergedCookie) authQrcodeCookies.set(token, mergedCookie)
     const sessionid = extractSessionId([mergedCookie], data, response.data)
-    const sessionCookie = sessionid
-        ? mergeCookieStrings(mergedCookie, `sessionid=${sessionid}`)
-        : mergedCookie
     const rawStatus = data.status ?? response.data.status ?? ""
     const canonicalStatus = canonicalQrStatus(rawStatus)
-    // 上游 confirmed 下发的登录 Cookie 名称并不固定：确认成功即保存整组 Cookie，
-    // 后续通过 /luna/pc/me 实际校验登录态，避免因未命中固定名称丢失会话。
-    if (sessionid) {
-        setStoredQishuiCookie(sessionCookie)
-    } else if (canonicalStatus === "confirmed" && mergedCookie) {
+    // 原样保存上游下发的 Cookie，绝不根据 sid_tt/uid_tt 等字段伪造 sessionid，
+    // 否则 Cookie 头中出现假的 sessionid 会让账号接口返回 1000016。
+    if ((sessionid || canonicalStatus === "confirmed") && mergedCookie) {
         setStoredQishuiCookie(mergedCookie)
     }
     const authSessionId =
@@ -1333,6 +1351,8 @@ async function accountGetWithFallback(
             statusCode: result.statusCode,
             bodyKeys: Object.keys(result.data),
             message: apiErrorMessage(result.data),
+            sentCookieNames: cookieDebugNames(cookie).join(", ") || "(none)",
+            sentCookieLength: cookie.length,
         })
         if (!failed) return result.data
     }
