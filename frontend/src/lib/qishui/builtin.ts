@@ -648,12 +648,61 @@ async function recommendPlaylists(params: JsonRecord = {}): Promise<JsonRecord> 
     }
 }
 
-async function playlistDetail(id: string, count = 50): Promise<{ playlist: RawPlaylist | null; tracks: RawTrack[] }> {
-    const body = (await lunaPost("/luna/playlist/detail", { playlist_id: id, count })).data
-    return {
-        playlist: body.playlist && typeof body.playlist === "object" ? (body.playlist as RawPlaylist) : null,
-        tracks: resourcesToTracks(asArray(body.media_resources)),
+async function playlistDetail(
+    id: string,
+    count = 50,
+    params: JsonRecord = {},
+): Promise<{ playlist: RawPlaylist | null; tracks: RawTrack[] }> {
+    let cursor = String(params.cursor ?? "0")
+    const limit = Math.max(1, Math.min(Number(params.count ?? count) || 50, 100))
+    let playlist: RawPlaylist | null = null
+    const tracks: RawTrack[] = []
+    const seen = new Set<string>()
+    for (let page = 0; page < 20; page++) {
+        // GetPlaylistDetail 必填 query：playlist_id / cursor / count / session_id / reverse / ab_param
+        const body = await callQishuiEndpoint("GetPlaylistDetail", {
+            playlist_id: id,
+            cursor,
+            count: limit,
+            session_id: "",
+            reverse: false,
+            ab_param: "",
+            ...(params.user_id ? { user_id: paramUser(params) } : {}),
+        })
+        if (!playlist && body.playlist && typeof body.playlist === "object") {
+            playlist = body.playlist as RawPlaylist
+        }
+        let pageTracks = resourcesToTracks(asArray(body.media_resources))
+        if (pageTracks.length === 0) {
+            for (const key of ["tracks", "media_list", "items", "list"]) {
+                pageTracks = resourcesToTracks(asArray(body[key]))
+                if (pageTracks.length > 0) break
+            }
+        }
+        for (const track of pageTracks) {
+            const trackId = String(track.id ?? "")
+            if (trackId && seen.has(trackId)) continue
+            if (trackId) seen.add(trackId)
+            tracks.push(track)
+        }
+        const nextCursor = body.next_cursor ?? body.cursor
+        if (
+            !body.has_more ||
+            nextCursor === undefined ||
+            nextCursor === null ||
+            String(nextCursor) === "" ||
+            String(nextCursor) === cursor ||
+            pageTracks.length === 0
+        ) {
+            break
+        }
+        cursor = String(nextCursor)
     }
+    return { playlist, tracks }
+}
+
+function paramUser(params: JsonRecord): string {
+    return String(params.user_id ?? "")
 }
 
 async function playlistFeedMedia(params: JsonRecord = {}): Promise<JsonRecord> {

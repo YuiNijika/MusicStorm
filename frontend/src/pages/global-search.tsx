@@ -12,9 +12,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { useFrontendMode } from "@/components/app/frontend-mode-provider"
 import { ModeIcon } from "@/components/mode-icon"
 import { Cover } from "@/components/music/cover"
-import { TrackRow } from "@/components/music/track-row"
+import { SongList } from "@/components/music/song-list"
 import { useMusicNavigation } from "@/hooks/use-music-navigation"
-import { usePlayer } from "@/hooks/use-player"
 import { searchBilibiliMusic } from "@/lib/bilibili/search"
 import type { FrontendMode } from "@/lib/frontend-mode"
 import { consumeGlobalSearchRequest } from "@/lib/global-search"
@@ -104,7 +103,6 @@ function PlatformIcon({ platform, className }: { platform: SearchPlatform; class
 
 function GlobalSearchPage() {
     const { mode } = useFrontendMode()
-    const { playOrToggle, currentTrack, isPlaying } = usePlayer()
     const { openArtist, openAlbum, openPlaylist, openRadio } =
         useMusicNavigation()
 
@@ -469,27 +467,10 @@ function GlobalSearchPage() {
                             </p>
                         </div>
                     </div>
-                    <div className="apple-list-surface divide-y divide-[var(--border)] rounded-2xl p-1.5">
-                        {detail.tracks.length === 0 ? (
-                            <p className="py-10 text-center text-sm text-muted-foreground">
-                                该歌单暂无可播放歌曲
-                            </p>
-                        ) : (
-                            detail.tracks.map((track, index) => (
-                                <TrackRow
-                                    key={track.id}
-                                    track={track}
-                                    index={index}
-                                    isActive={currentTrack?.id === track.id}
-                                    isPlaying={currentTrack?.id === track.id && isPlaying}
-                                    showSource
-                                    showActions
-                                    showAlbumColumn
-                                    onPlay={(item) => playOrToggle(item, detail.tracks)}
-                                />
-                            ))
-                        )}
-                    </div>
+                    <SongList
+                        tracks={detail.tracks}
+                        emptyText="该歌单暂无可播放歌曲"
+                    />
                 </section>
             ) : submitted ? (
                 <>
@@ -546,21 +527,7 @@ function GlobalSearchPage() {
                             没有找到「{submitted}」相关的{MODE_LABEL[platform]}内容
                         </p>
                     ) : activeTab === "tracks" ? (
-                        <div className="apple-list-surface divide-y divide-[var(--border)] rounded-2xl p-1.5">
-                            {results.tracks.map((track, index) => (
-                                <TrackRow
-                                    key={track.id}
-                                    track={track}
-                                    index={index}
-                                    isActive={currentTrack?.id === track.id}
-                                    isPlaying={currentTrack?.id === track.id && isPlaying}
-                                    showSource
-                                    showActions
-                                    showAlbumColumn
-                                    onPlay={(item) => playOrToggle(item, results.tracks)}
-                                />
-                            ))}
-                        </div>
+                        <SongList tracks={results.tracks} />
                     ) : (
                         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
                             {cards.map((card) => (

@@ -75,7 +75,6 @@ const BilibiliUpPage = lazy(() => import("@/pages/bilibili-up").then(m => ({ def
 const BilibiliCollectionPage = lazy(() => import("@/pages/bilibili-collection").then(m => ({ default: m.BilibiliCollectionPage })))
 const BilibiliLibraryPage = lazy(() => import("@/pages/bilibili-library").then(m => ({ default: m.BilibiliLibraryPage })))
 const AlbumPage = lazy(() => import("@/pages/album").then(m => ({ default: m.AlbumPage })))
-const DiscoverPage = lazy(() => import("@/pages/discover").then(m => ({ default: m.DiscoverPage })))
 const ArtistPage = lazy(() => import("@/pages/artist").then(m => ({ default: m.ArtistPage })))
 const LibraryPage = lazy(() => import("@/pages/library").then(m => ({ default: m.LibraryPage })))
 const LocalPage = lazy(() => import("@/pages/local").then(m => ({ default: m.LocalPage })))
@@ -107,7 +106,7 @@ function AppRoutes({
     onSettingsTabChange: (tab: SettingsTab) => void
 }) {
     const { mode } = useFrontendMode()
-    const { detail, openPlaylist, openAlbum, openRadio, back } = useMusicNavigation()
+    const { detail, openPlaylist, openRadio, back } = useMusicNavigation()
 
     const playlistFallback = <PlaylistDetailSkeleton />
     const albumFallback = <AlbumDetailSkeleton />
@@ -185,23 +184,13 @@ function AppRoutes({
             </Suspense>
         )
     }
-    if (route === "home") {
+    if (route === "home" || route === "discover") {
         return (
             <HomePage
                 onNavigate={onNavigate}
                 onOpenPlaylist={openPlaylist}
                 onOpenRadio={openRadio}
             />
-        )
-    }
-    if (route === "discover") {
-        return (
-            <Suspense fallback={gridFallback}>
-                <DiscoverPage
-                    onOpenPlaylist={openPlaylist}
-                    onOpenAlbum={openAlbum}
-                />
-            </Suspense>
         )
     }
     if (route === "local") {

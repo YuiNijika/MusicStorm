@@ -15,9 +15,11 @@ import {
     useRailApi,
 } from "@/components/music/media-rail"
 import { BrandSearchHeader } from "@/components/search/brand-search-header"
+import { DiscoverPage } from "@/pages/discover"
 import { Section } from "@/components/music/section"
 import { HeroRetryButton, StateHero } from "@/components/music/state-hero"
 import { TrackRow } from "@/components/music/track-row"
+import { useMusicNavigation } from "@/hooks/use-music-navigation"
 import { useNeteaseSession } from "@/hooks/use-netease-session"
 import { usePlayer } from "@/hooks/use-player"
 import {
@@ -54,6 +56,7 @@ function splitIntoColumns<T>(items: T[], columns: number): T[][] {
 
 function HomePage({ onNavigate, onOpenPlaylist, onOpenRadio }: HomePageProps) {
     const { playOrToggle, playTrack, currentTrack, isPlaying } = usePlayer()
+    const { openAlbum } = useMusicNavigation()
     const { ready, loggedIn, profile } = useNeteaseSession()
     const {
         cols,
@@ -568,6 +571,22 @@ function HomePage({ onNavigate, onOpenPlaylist, onOpenRadio }: HomePageProps) {
                     </CardsRail>
                 )}
             </Section>
+
+            <div className="border-t border-[var(--border)] pt-8">
+                <div className="mb-5">
+                    <h2 className="text-[20px] font-semibold tracking-[-0.02em]">
+                        发现
+                    </h2>
+                    <p className="mt-1 text-[13px] text-muted-foreground">
+                        官方榜单 · 新碟上架 · 新歌速递 · 分类歌单
+                    </p>
+                </div>
+                <DiscoverPage
+                    embedded
+                    onOpenPlaylist={onOpenPlaylist}
+                    onOpenAlbum={openAlbum}
+                />
+            </div>
         </div>
     )
 }

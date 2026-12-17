@@ -2,14 +2,12 @@ import { ArrowLeft, Library, Play } from "lucide-react"
 import { useState } from "react"
 
 import { Cover } from "@/components/music/cover"
-import { TrackRow } from "@/components/music/track-row"
-import { usePlayer } from "@/hooks/use-player"
+import { SongList } from "@/components/music/song-list"
 import { useQishuiSession } from "@/hooks/use-qishui-session"
 import { fetchQishuiPlaylist } from "@/lib/qishui/client"
 import type { Playlist, Track } from "@/lib/types"
 
 function QishuiLibraryPage() {
-    const { playOrToggle, currentTrack, isPlaying } = usePlayer()
     const { profile, myPlaylists } = useQishuiSession()
     const [detail, setDetail] = useState<{
         playlist: Playlist | null
@@ -22,7 +20,8 @@ function QishuiLibraryPage() {
         setLoading(true)
         setError(null)
         try {
-            setDetail(await fetchQishuiPlaylist(playlist.id))
+            const next = await fetchQishuiPlaylist(playlist.id)
+            setDetail({ playlist: next.playlist ?? playlist, tracks: next.tracks })
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : "歌单加载失败")
         } finally {
@@ -60,27 +59,10 @@ function QishuiLibraryPage() {
                         </p>
                     </div>
                 </div>
-                <div className="apple-list-surface divide-y divide-[var(--border)] rounded-2xl p-1.5">
-                    {detail.tracks.length === 0 ? (
-                        <p className="py-10 text-center text-sm text-muted-foreground">
-                            该歌单暂无可播放歌曲
-                        </p>
-                    ) : (
-                        detail.tracks.map((track, index) => (
-                            <TrackRow
-                                key={track.id}
-                                track={track}
-                                index={index}
-                                isActive={currentTrack?.id === track.id}
-                                isPlaying={currentTrack?.id === track.id && isPlaying}
-                                showSource
-                                showActions
-                                showAlbumColumn
-                                onPlay={(item) => playOrToggle(item, detail.tracks)}
-                            />
-                        ))
-                    )}
-                </div>
+                <SongList
+                    tracks={detail.tracks}
+                    emptyText="该歌单暂无可播放歌曲"
+                />
             </div>
         )
     }

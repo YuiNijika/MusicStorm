@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils"
 type DiscoverPageProps = {
     onOpenPlaylist: (playlistId: string) => void
     onOpenAlbum: (albumId: string) => void
+    embedded?: boolean
 }
 
 const ALBUM_AREAS: Array<{ value: AlbumArea; label: string }> = [
@@ -126,7 +127,7 @@ function AreaFilter<T extends string | number>({
     )
 }
 
-function DiscoverPage({ onOpenPlaylist, onOpenAlbum }: DiscoverPageProps) {
+function DiscoverPage({ onOpenPlaylist, onOpenAlbum, embedded = false }: DiscoverPageProps) {
     const { playOrToggle, currentTrack, isPlaying } = usePlayer()
     const {
         cols,
@@ -347,8 +348,10 @@ function DiscoverPage({ onOpenPlaylist, onOpenAlbum }: DiscoverPageProps) {
     }
 
     return (
-        <div ref={gridRef} className="space-y-8 pb-4">
-            <PageTitle title="发现" subtitle="官方榜单 · 新碟 · 新歌速递" />
+        <div ref={gridRef} className={embedded ? "space-y-8" : "space-y-8 pb-4"}>
+            {embedded ? null : (
+                <PageTitle title="发现" subtitle="官方榜单 · 新碟 · 新歌速递" />
+            )}
 
             <Section
                 title="排行榜"
@@ -609,3 +612,4 @@ function DiscoverPage({ onOpenPlaylist, onOpenAlbum }: DiscoverPageProps) {
 }
 
 export { DiscoverPage }
+export type { DiscoverPageProps }
