@@ -1450,7 +1450,7 @@ class MusicStormPlugin : KSMPlugin {
             throw KSMHostException("INVALID_ARGS", "不允许的汽水音乐请求域名。")
         }
         val method = payload.optString("method").trim().uppercase().ifEmpty { "GET" }
-        if (method != "GET" && method != "POST") {
+        if (method != "GET" && method != "POST" && method != "DELETE") {
             throw KSMHostException("INVALID_ARGS", "不支持的请求方法。")
         }
         val host = context.hostServices ?: throw KSMHostException(
@@ -1478,7 +1478,7 @@ class MusicStormPlugin : KSMPlugin {
                 url = url,
                 method = method,
                 headers = headers,
-                body = if (method == "POST") payload.optString("body") else "",
+                body = if (method != "GET") payload.optString("body") else "",
                 jarId = jarId,
                 userAgent = userAgent,
                 referer = referer,

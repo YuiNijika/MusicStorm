@@ -1,6 +1,12 @@
 import { invoke } from "@tauri-apps/api/core"
 import { KSM } from "kasumi-bridge"
 
+import {
+    QISHUI_ENDPOINT_DATA,
+    QISHUI_ENDPOINT_NAMES,
+    type QishuiEndpointDef,
+} from "./catalog"
+
 const LUNA_API = "https://beta-luna.douyin.com"
 const PC_API = "https://api.qishui.com"
 const UA_APP = "Luna/19.1.0 Android"
@@ -45,7 +51,7 @@ type NativeResponse = {
 }
 
 type RequestOptions = {
-    method?: "GET" | "POST"
+    method?: "GET" | "POST" | "DELETE"
     query?: Record<string, QueryValue>
     body?: string
     headers?: Record<string, string>
@@ -196,6 +202,188 @@ function apiErrorMessage(data: JsonRecord): string {
             info.message ??
             (data.status_code !== undefined ? `status_code=${String(data.status_code)}` : ""),
     )
+}
+
+class QishuiEndpointError extends Error {
+    statusCode: number
+    endpoint: string
+    data: JsonRecord
+
+    constructor(endpoint: string, statusCode: number, message: string, data: JsonRecord) {
+        super(message)
+        this.name = "QishuiEndpointError"
+        this.endpoint = endpoint
+        this.statusCode = statusCode
+        this.data = data
+    }
+}
+
+function qishuiImageUrl(value: unknown, size = 400): string {
+    if (!value) return ""
+    if (typeof value === "string") return value
+    const record = asRecord(value)
+    const uri = typeof record.uri === "string" ? record.uri : ""
+    const urls = asArray(record.urls)
+    if (uri && urls.length > 0) {
+        const base = `${String(urls[0] ?? "")}${uri}`
+        const prefix = typeof record.template_prefix === "string" ? record.template_prefix.trim() : ""
+        if (base.includes("~tplv-")) return base
+        return `${base}~${prefix ? `${prefix}-crop-center:${size}:${size}.jpg` : `c5_${size}x${size}.jpg`}`
+    }
+    return String(record.url ?? urls[0] ?? record.cover_url ?? "")
+}
+
+function interpolateEndpointPath(template: string, params: JsonRecord): string | null {
+    let unresolved = false
+    const path = template.replace(/\$\{requestData\.params\.([^}]+)\}/g, (_, key: string) => {
+        const value = params[key]
+        if (value === undefined || value === null || value === "") {
+            unresolved = true
+            return ""
+        }
+        return encodeURIComponent(String(value))
+    })
+    return unresolved ? null : path
+}
+
+function endpointCandidates(
+    def: QishuiEndpointDef,
+    methodOverride?: string,
+    pathOverride?: string,
+): Array<{ method: string; path: string }> {
+    if (pathOverride) {
+        return [{ method: (methodOverride || def.m).toUpperCase(), path: pathOverride }]
+    }
+    const filtered = methodOverride
+        ? def.paths.filter(([method]) => method.toUpperCase() === methodOverride.toUpperCase())
+        : def.paths
+    const list = filtered.length > 0 ? filtered : def.paths
+    const preferred = list.filter(
+        ([method, path]) => method.toUpperCase() === def.m.toUpperCase() && path.startsWith("/luna/pc/"),
+    )
+    const sameMethod = list.filter(
+        ([method, path]) => method.toUpperCase() === def.m.toUpperCase() && !path.startsWith("/luna/pc/"),
+    )
+    const rest = list.filter(([method]) => method.toUpperCase() !== def.m.toUpperCase())
+    const seen = new Set<string>()
+    const result: Array<{ method: string; path: string }> = []
+    for (const [method, path] of [...preferred, ...sameMethod, ...rest]) {
+        const key = `${method} ${path}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        result.push({ method: method.toUpperCase(), path })
+    }
+    return result
+}
+
+function endpointErrorFromData(key: string, data: JsonRecord): QishuiEndpointError {
+    const statusCode = Number(data.status_code ?? 0) || 0
+    const info = asRecord(data.status_info)
+    const message = String(
+        data.status_msg ??
+            data.message ??
+            info.message ??
+            (statusCode ? `status_code=${statusCode}` : "接口返回空响应"),
+    )
+    return new QishuiEndpointError(key, statusCode, message, data)
+}
+
+/**
+ * 通用接口调用：覆盖 qishui-api-app endpoint 目录中的全部 320 个接口。
+ * 平铺字段会按 loc（params/query/body）自动归类；也可显式传 { query, body, params, path, method }。
+ */
+async function callQishuiEndpoint(
+    key: string,
+    input: JsonRecord = {},
+): Promise<JsonRecord> {
+    const def = QISHUI_ENDPOINT_DATA[key]
+    if (!def) throw new Error(`未知汽水音乐接口: ${key}`)
+    const explicitQuery = asRecord(input.query)
+    const explicitBody = asRecord(input.body)
+    const explicitParams = asRecord(input.params)
+    const pathOverride = typeof input.path === "string" ? input.path : undefined
+    const methodOverride = typeof input.method === "string" ? input.method : undefined
+    const flatInput: JsonRecord = { ...input }
+    for (const reserved of ["query", "body", "params", "path", "method", "withCookie"]) {
+        delete flatInput[reserved]
+    }
+    const fieldQuery: JsonRecord = {}
+    const fieldBody: JsonRecord = {}
+    const fieldParams: JsonRecord = {}
+    for (const [name, loc] of def.f) {
+        if (!(name in flatInput)) continue
+        const value = flatInput[name]
+        if (value === undefined) continue
+        if (loc === "p") fieldParams[name] = value
+        else if (loc === "b") fieldBody[name] = value
+        else fieldQuery[name] = value
+    }
+    const params = { ...explicitParams, ...fieldParams }
+    const body = { ...explicitBody, ...fieldBody }
+    const cookie = input.withCookie === false ? "" : getStoredQishuiCookie()
+    const candidates = endpointCandidates(def, methodOverride, pathOverride)
+    let lastError: unknown = null
+    for (let index = 0; index < candidates.length; index++) {
+        const candidate = candidates[index]!
+        const path = interpolateEndpointPath(candidate.path, params)
+        if (!path) {
+            lastError = new Error(`${key} 缺少路径参数`)
+            continue
+        }
+        const method = candidate.method
+        const query: Record<string, QueryValue> = {
+            ...apiCommonParams(),
+            ...(fieldQuery as Record<string, QueryValue>),
+            ...(explicitQuery as Record<string, QueryValue>),
+        }
+        let payloadBody: JsonRecord | undefined
+        if (method !== "GET") {
+            payloadBody = { ...body }
+            for (const bodyKey of Object.keys(payloadBody)) {
+                delete query[bodyKey]
+            }
+        }
+        const headers: Record<string, string> = {
+            Accept: "application/json",
+            "x-luna-is-local-user": cookie ? "1" : "0",
+        }
+        if (payloadBody && Object.keys(payloadBody).length > 0) {
+            headers["Content-Type"] = "application/json; charset=utf-8"
+        }
+        try {
+            const response = await nativeRequest(`${PC_API}${path}`, {
+                method: method as "GET" | "POST" | "DELETE",
+                query,
+                body:
+                    payloadBody && Object.keys(payloadBody).length > 0
+                        ? JSON.stringify(payloadBody)
+                        : undefined,
+                headers,
+                userAgent: UA_PC,
+                cookie,
+            })
+            const data = response.data
+            const statusCode = Number(data.status_code ?? 0) || 0
+            const empty = Object.keys(data).length === 0
+            if (statusCode === 0 && (method !== "GET" || !empty)) return data
+            if (method === "GET" && empty && index < candidates.length - 1) {
+                continue
+            }
+            throw endpointErrorFromData(key, data)
+        } catch (error) {
+            lastError = error
+            const message = error instanceof Error ? error.message : String(error)
+            const retryable =
+                method === "GET" &&
+                index < candidates.length - 1 &&
+                (/HTTP 40[45]|空响应|Empty|empty/i.test(message) ||
+                    (error instanceof QishuiEndpointError && error.statusCode === 0))
+            if (retryable) continue
+            throw error
+        }
+    }
+    if (lastError instanceof Error) throw lastError
+    throw new Error(`${key} 调用失败`)
 }
 
 function canonicalQrStatus(raw: unknown): string {
@@ -535,37 +723,17 @@ async function feedListenVideo(params: JsonRecord = {}): Promise<JsonRecord> {
     }
 }
 
-function pcSearchQuery(keyword: string, params: JsonRecord = {}): Record<string, QueryValue> {
-    const deviceId = String(params.device_id ?? storedId(DEVICE_KEY, 16))
+function structuredSearchParams(keyword: string, searchType: string, params: JsonRecord = {}): JsonRecord {
     return {
-        aid: "386088",
-        app_name: "luna_pc",
-        region: "cn",
-        geo_region: "cn",
-        os_region: "cn",
-        sim_region: "",
-        device_id: deviceId,
-        cdid: "",
-        iid: String(params.iid ?? storedId(INSTALL_KEY, 16)),
-        version_name: QISHUI_PC_VERSION,
-        version_code: QISHUI_PC_VERSION,
-        channel: "official",
-        build_mode: "master",
-        network_carrier: "",
-        ac: "wifi",
-        tz_name: "Asia/Shanghai",
-        resolution: "",
-        device_platform: "windows",
-        device_type: "Windows",
-        os_version: "Windows 11",
-        fp: String(params.fp ?? deviceId),
+        search_type: searchType,
         q: keyword,
-        cursor: Number(params.cursor ?? params.offset ?? 0) || 0,
-        search_id: String(params.search_id ?? ""),
+        cursor: String(params.cursor ?? params.offset ?? "0"),
+        search_id: String(params.search_id ?? `qs-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`),
         search_method: String(params.search_method ?? "input"),
-        debug_params: "",
         from_search_id: String(params.from_search_id ?? ""),
         search_scene: String(params.search_scene ?? ""),
+        ...(params.scene_name ? { scene_name: params.scene_name } : {}),
+        ...(params.ab_param ? { ab_param: params.ab_param } : {}),
     }
 }
 
@@ -574,17 +742,19 @@ function extractSearch(body: JsonRecord): { tracks: RawTrack[]; playlists: RawPl
     const playlists: RawPlaylist[] = []
     const videos: JsonRecord[] = []
     for (const group of asArray(body.result_groups)) {
-        for (const item of asArray(asRecord(group).data)) {
+        const groupRecord = asRecord(group)
+        const items = asArray(groupRecord.items ?? groupRecord.data ?? groupRecord.results)
+        for (const item of items) {
             const record = asRecord(item)
             const entity = asRecord(record.entity)
-            const track = unwrapTrack(record)
-            if (track) {
-                tracks.push(track)
+            const trackEntity = entity.track ?? asRecord(entity.track_wrapper).track ?? record.track
+            if (trackEntity && typeof trackEntity === "object") {
+                tracks.push(trackEntity as RawTrack)
                 continue
             }
-            const playlist = unwrapPlaylist(record)
-            if (playlist) {
-                playlists.push(playlist)
+            const playlistEntity = entity.playlist ?? record.playlist
+            if (playlistEntity && typeof playlistEntity === "object") {
+                playlists.push(playlistEntity as RawPlaylist)
                 continue
             }
             const video = entity.video ?? entity.ugc_video ?? record.video ?? record.ugc_video
@@ -594,18 +764,64 @@ function extractSearch(body: JsonRecord): { tracks: RawTrack[]; playlists: RawPl
     return { tracks, playlists, videos }
 }
 
+async function searchLegacy(path: string, keyword: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    const common = apiCommonParams()
+    const query: Record<string, QueryValue> = {
+        ...common,
+        q: keyword,
+        cursor: Number(params.cursor ?? params.offset ?? 0) || 0,
+        search_id: String(params.search_id ?? `qs-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`),
+        search_method: String(params.search_method ?? "input"),
+        from_search_id: String(params.from_search_id ?? ""),
+        search_scene: String(params.search_scene ?? ""),
+    }
+    const response = await nativeRequest(`${PC_API}${path}`, {
+        method: "GET",
+        query,
+        headers: { Accept: "application/json" },
+        userAgent: UA_PC,
+        cookie: getStoredQishuiCookie(),
+    })
+    return response.data
+}
+
+async function searchByType(keyword: string, type: "all" | "track" | "playlist", params: JsonRecord = {}): Promise<JsonRecord> {
+    try {
+        const data = await callQishuiEndpoint("Search", structuredSearchParams(keyword, type, params))
+        if (Object.keys(data).length > 0) return data
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (!/空响应|未知|不支持|INVALID/i.test(message)) {
+            // 结构接口失败时仍尝试旧路径，兼容不同灰度环境
+        }
+    }
+    const legacyPath =
+        type === "track" ? "/luna/pc/search/track" : type === "playlist" ? "/luna/pc/search/playlist" : "/luna/pc/search/mixed"
+    return searchLegacy(legacyPath, keyword, params)
+}
+
 async function searchTrack(keyword: string, params: JsonRecord = {}): Promise<JsonRecord> {
-    return (await pcGet("/luna/pc/search/track", pcSearchQuery(keyword, params), getStoredQishuiCookie())).data
+    const body = await searchByType(keyword, "track", params)
+    return { ...extractSearch(body), source_strategy: "search_track", upstream: body }
 }
 
 async function searchMixed(keyword: string, params: JsonRecord = {}): Promise<JsonRecord> {
-    const body = (await pcGet("/luna/pc/search/mixed", pcSearchQuery(keyword, params), getStoredQishuiCookie())).data
-    return { ...extractSearch(body), source_strategy: "pc_search_mixed", upstream: body }
+    const body = await searchByType(keyword, "all", params)
+    return { ...extractSearch(body), source_strategy: "search_all", upstream: body }
 }
 
 async function searchPlaylists(keyword: string, params: JsonRecord = {}): Promise<JsonRecord> {
-    const body = (await pcGet("/luna/pc/search/playlist", pcSearchQuery(keyword, params), getStoredQishuiCookie())).data
-    return { playlists: extractSearch(body).playlists, source_strategy: "pc_search_playlist", upstream: body }
+    const body = await searchByType(keyword, "playlist", params)
+    return { playlists: extractSearch(body).playlists, source_strategy: "search_playlist", upstream: body }
+}
+
+async function sug(keyword: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("Sug", {
+        q: keyword,
+        sug_scene: String(params.sug_scene ?? ""),
+        sug_search_id: String(params.sug_search_id ?? ""),
+        ...params,
+    })
 }
 
 async function trackDetail(trackId: string, params: JsonRecord = {}): Promise<JsonRecord> {
@@ -682,12 +898,36 @@ async function h5SeoTrack(trackId: string): Promise<JsonRecord> {
     })).data
 }
 
-async function songDetail(trackId: string): Promise<JsonRecord> {
-    const data = await h5SeoTrack(trackId)
-    const track = asRecord(asRecord(data.seo_track).track)
-    const lyricContent = typeof asRecord(data.lyric).content === "string" ? asRecord(data.lyric).content : ""
-    let videoModel = asRecord(data.video_model)
-    const player = asRecord(data.track_player)
+async function h5TrackV2(trackId: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    const cookie = getStoredQishuiCookie()
+    const query: Record<string, QueryValue> = {
+        track_id: trackId,
+        device_platform: "web",
+        aid: QISHUI_AID,
+        media_type: String(params.media_type ?? "track"),
+        ...(params.queue_type ? { queue_type: String(params.queue_type) } : {}),
+        ...(params.scene ? { scene: String(params.scene) } : {}),
+        ...(params.enable_refresh_api !== undefined
+            ? { enable_refresh_api: Boolean(params.enable_refresh_api) }
+            : {}),
+    }
+    const response = await nativeRequest(`${PC_API}/luna/h5/track_v2`, {
+        method: "GET",
+        query,
+        headers: {
+            Accept: "application/json",
+            "x-luna-is-local-user": cookie ? "1" : "0",
+        },
+        userAgent: UA_WEB,
+        cookie,
+    })
+    const code = Number(response.data.status_code ?? 0) || 0
+    if (code !== 0) throw endpointErrorFromData("GetH5TrackV2", response.data)
+    return response.data
+}
+
+function videoModelOf(player: JsonRecord): JsonRecord {
+    let videoModel = asRecord(player.video_model)
     if (typeof player.video_model === "string") {
         try {
             videoModel = asRecord(JSON.parse(player.video_model))
@@ -695,11 +935,66 @@ async function songDetail(trackId: string): Promise<JsonRecord> {
             videoModel = {}
         }
     }
-    const first = asRecord(asArray(videoModel.video_list)[0])
-    const audioUrl =
-        (typeof first.main_url === "string" && first.main_url) ||
-        (typeof first.backup_url === "string" && first.backup_url) ||
-        ""
+    return videoModel
+}
+
+function selectAudioVariant(videoModel: JsonRecord): {
+    audio_url: string
+    qualities: Array<Record<string, unknown>>
+    duration_ms: number
+} {
+    const variants = asArray(videoModel.video_list)
+        .map((item) => asRecord(item))
+        .map((variant) => {
+            const url =
+                (typeof variant.main_url === "string" && variant.main_url) ||
+                (typeof variant.backup_url === "string" && variant.backup_url) ||
+                ""
+            const bitrate =
+                Number(variant.bit_rate ?? variant.bitrate ?? variant.bitRate ?? 0) || 0
+            const quality = String(
+                variant.quality ?? variant.gear_name ?? variant.quality_type ?? "",
+            )
+            const score =
+                bitrate ||
+                (/(hi_?res|highest|lossless)/i.test(quality)
+                    ? 1000
+                    : /high/i.test(quality)
+                      ? 500
+                      : /medium/i.test(quality)
+                        ? 300
+                        : 100)
+            return {
+                url: url.startsWith("http://") ? "https://" + url.slice(7) : url,
+                bitrate,
+                quality,
+                score,
+                codec: String(variant.codec_type ?? variant.codec ?? ""),
+                container: String(variant.container ?? ""),
+                size: Number(variant.size ?? variant.bytes ?? 0) || 0,
+                duration_ms: Number(variant.duration ?? variant.video_duration ?? 0) || 0,
+            }
+        })
+        .filter((item) => item.url)
+        .sort((a, b) => b.score - a.score)
+    const best = variants[0]
+    return {
+        audio_url: best?.url ?? "",
+        qualities: variants.map((item) => ({ ...item })),
+        duration_ms: Number(videoModel.video_duration ?? best?.duration_ms ?? 0) || 0,
+    }
+}
+
+function formatTrackDetail(data: JsonRecord, trackId: string): JsonRecord {
+    const track = asRecord(data.track)
+    const lyricRecord = asRecord(data.lyric)
+    const lyricContent =
+        typeof lyricRecord.content === "string"
+            ? lyricRecord.content
+            : typeof lyricRecord.lrc === "string"
+              ? lyricRecord.lrc
+              : ""
+    const variantInfo = selectAudioVariant(videoModelOf(asRecord(data.track_player)))
     const artists = asArray(track.artists).map((artist) => {
         const record = asRecord(artist)
         return { id: String(record.id ?? ""), name: String(record.name ?? "") }
@@ -710,13 +1005,52 @@ async function songDetail(trackId: string): Promise<JsonRecord> {
         name: String(track.name ?? ""),
         artists,
         album: track.album ? { id: String(album.id ?? ""), name: String(album.name ?? "") } : null,
-        cover_url: String(asRecord(album.url_cover).uri ?? track.cover_url ?? ""),
-        audio_url: audioUrl,
+        cover_url: qishuiImageUrl(album.url_cover) || String(track.cover_url ?? ""),
+        audio_url: variantInfo.audio_url,
+        qualities: variantInfo.qualities,
+        duration: Number(track.duration ?? 0) || variantInfo.duration_ms || 0,
+        vid: String(track.vid ?? ""),
+        lyric: lyricContent,
+        raw: data,
+    }
+}
+
+function formatLegacySongDetail(data: JsonRecord, trackId: string): JsonRecord {
+    const track = asRecord(asRecord(data.seo_track).track)
+    const lyricRecord = asRecord(data.lyric)
+    const lyricContent = typeof lyricRecord.content === "string" ? lyricRecord.content : ""
+    const variantInfo = selectAudioVariant(videoModelOf(asRecord(data.track_player) ?? data))
+    const artists = asArray(track.artists).map((artist) => {
+        const record = asRecord(artist)
+        return { id: String(record.id ?? ""), name: String(record.name ?? "") }
+    })
+    const album = asRecord(track.album)
+    return {
+        track_id: String(trackId || track.id || ""),
+        name: String(track.name ?? ""),
+        artists,
+        album: track.album ? { id: String(album.id ?? ""), name: String(album.name ?? "") } : null,
+        cover_url: qishuiImageUrl(album.url_cover) || String(track.cover_url ?? ""),
+        audio_url: variantInfo.audio_url,
+        qualities: variantInfo.qualities,
         duration: Number(track.duration ?? 0) || 0,
         vid: String(track.vid ?? ""),
         lyric: lyricContent,
         raw: data,
     }
+}
+
+async function songDetail(trackId: string): Promise<JsonRecord> {
+    try {
+        const data = await h5TrackV2(trackId)
+        if (Object.keys(asRecord(data.track)).length > 0) {
+            return formatTrackDetail(data, trackId)
+        }
+    } catch (error) {
+        console.warn("[汽水音乐] h5/track_v2 失败，回退 seo_track", error)
+    }
+    const data = await h5SeoTrack(trackId)
+    return formatLegacySongDetail(data, trackId)
 }
 
 async function lyric(trackId: string): Promise<JsonRecord> {
@@ -726,13 +1060,18 @@ async function lyric(trackId: string): Promise<JsonRecord> {
 
 async function audioInfo(trackId: string): Promise<JsonRecord> {
     const song = await songDetail(trackId)
+    const audioUrl = typeof song.audio_url === "string" ? song.audio_url : ""
     return {
         track_id: song.track_id,
         name: song.name,
         artists: song.artists,
         album: song.album,
-        audio_url: song.audio_url,
-        has_audio_url: Boolean(song.audio_url),
+        cover_url: song.cover_url,
+        audio_url: audioUrl,
+        audio_urls: asArray(song.qualities),
+        qualities: asArray(song.qualities),
+        has_audio_url: Boolean(audioUrl),
+        duration: song.duration ?? 0,
         spade_a: "",
         has_spade_a: false,
         play_auth: null,
@@ -1060,6 +1399,144 @@ async function meCollectionMixed(): Promise<JsonRecord> {
     }
 }
 
+async function albumDetail(albumId: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("GetAlbumDetail", { album_id: albumId, ...params })
+}
+
+async function artistDetail(artistId: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("GetArtistDetail", { artist_id: artistId, ...params })
+}
+
+async function artistAlbums(artistId: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("ListArtistAlbums", {
+        artist_id: artistId,
+        cursor: String(params.cursor ?? "0"),
+        count: Number(params.count ?? 50) || 50,
+        ...params,
+    })
+}
+
+async function artistTracks(artistId: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("ListArtistTracks", {
+        artist_id: artistId,
+        cursor: String(params.cursor ?? "0"),
+        count: Number(params.count ?? 50) || 50,
+        ...params,
+    })
+}
+
+async function createPlaylist(params: JsonRecord): Promise<JsonRecord> {
+    return callQishuiEndpoint("CreatePlaylist", params)
+}
+
+async function updatePlaylistInfo(params: JsonRecord): Promise<JsonRecord> {
+    return callQishuiEndpoint("UpdatePlaylistInfo", params)
+}
+
+async function deletePlaylists(playlistIds: Array<string | number>): Promise<JsonRecord> {
+    return callQishuiEndpoint("MDeletePlaylists", { playlist_ids: playlistIds })
+}
+
+async function appendPlaylistMedia(playlistId: string, media: unknown[]): Promise<JsonRecord> {
+    return callQishuiEndpoint("MAppendPlaylistMedia", {
+        playlist_id: playlistId,
+        media,
+    })
+}
+
+async function deletePlaylistMedia(playlistId: string, media: unknown[]): Promise<JsonRecord> {
+    return callQishuiEndpoint("DeletePlaylistMedia", {
+        playlist_id: playlistId,
+        media,
+    })
+}
+
+async function deletePlaylistTracks(playlistId: string, trackIds: Array<string>): Promise<JsonRecord> {
+    return callQishuiEndpoint("DeletePlaylistTracks", {
+        playlist_id: playlistId,
+        delete_track_ids: trackIds,
+    })
+}
+
+async function collectTracks(trackIds: Array<string>): Promise<JsonRecord> {
+    return callQishuiEndpoint("CollectTracks", { track_ids: trackIds })
+}
+
+async function collectAlbums(albumIds: Array<string>): Promise<JsonRecord> {
+    return callQishuiEndpoint("CollectAlbums", { album_ids: albumIds })
+}
+
+async function collectArtists(artistIds: Array<string>): Promise<JsonRecord> {
+    return callQishuiEndpoint("CollectArtists", { artist_ids: artistIds })
+}
+
+async function collectPlaylists(playlistIds: Array<string>): Promise<JsonRecord> {
+    return callQishuiEndpoint("CollectPlaylists", { playlist_ids: playlistIds })
+}
+
+async function collectMedia(endpointKey: string, ids: Array<string>): Promise<JsonRecord> {
+    return callQishuiEndpoint(endpointKey, { media: ids.map((id) => ({ id, type: "track" })) })
+}
+
+async function myListenStats(params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("GetMyListenStats", {
+        ab_param: String(params.ab_param ?? ""),
+        recent_friend_rankings_version: String(params.recent_friend_rankings_version ?? ""),
+        ...params,
+    })
+}
+
+async function updateMyInfo(params: JsonRecord): Promise<JsonRecord> {
+    return callQishuiEndpoint("UpdateMyInfo", params)
+}
+
+async function myPrivacySetting(): Promise<JsonRecord> {
+    return callQishuiEndpoint("GetMyPrivacySetting", {})
+}
+
+async function recentPlayedTracks(params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("GetRecentPlayedTracks", {
+        cursor: String(params.cursor ?? "0"),
+        count: Number(params.count ?? 30) || 30,
+        ...params,
+    })
+}
+
+async function discoverView(params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("DiscoverView", params)
+}
+
+async function feedPlaylistSquare(params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("FeedPlaylistSquare", params)
+}
+
+async function createComment(params: JsonRecord): Promise<JsonRecord> {
+    return callQishuiEndpoint("CreateComment", params)
+}
+
+async function deleteComment(params: JsonRecord): Promise<JsonRecord> {
+    return callQishuiEndpoint("DeleteComment", params)
+}
+
+async function commentAction(params: JsonRecord): Promise<JsonRecord> {
+    return callQishuiEndpoint("CommentAction", params)
+}
+
+async function listReplies(commentId: string, params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("ListReplies", {
+        comment_id: commentId,
+        cursor: String(params.cursor ?? "0"),
+        count: Number(params.count ?? 20) || 20,
+        group_id: String(params.group_id ?? ""),
+        group_type: String(params.group_type ?? "track"),
+        ...params,
+    })
+}
+
+async function getComment(params: JsonRecord = {}): Promise<JsonRecord> {
+    return callQishuiEndpoint("GetComment", params)
+}
+
 function shareResolve(input: string): JsonRecord {
     const trackId = /[?&]track_id=(\d+)/.exec(input)?.[1] ?? /(?:track|song)\/(\d+)/.exec(input)?.[1] ?? (/^\d{6,}$/.test(input.trim()) ? input.trim() : "")
     const playlistId = /[?&]playlist_id=(\d+)/.exec(input)?.[1] ?? /(?:playlist|list)\/(\d+)/.exec(input)?.[1] ?? ""
@@ -1110,12 +1587,44 @@ async function builtinLyric(trackId: string): Promise<string> {
 }
 
 export {
-    audioInfo,
     authMe,
     authQrcode,
     authQrcodeStatus,
+    QISHUI_ENDPOINT_DATA,
+    QISHUI_ENDPOINT_NAMES,
+    QishuiEndpointError,
+    albumDetail,
+    appendPlaylistMedia,
+    artistAlbums,
+    artistDetail,
+    artistTracks,
+    audioInfo,
     builtinAudioUrl,
     builtinLyric,
+    callQishuiEndpoint,
+    collectAlbums,
+    collectArtists,
+    collectMedia,
+    collectPlaylists,
+    collectTracks,
+    commentAction,
+    createComment,
+    createPlaylist,
+    deleteComment,
+    deletePlaylistMedia,
+    deletePlaylistTracks,
+    deletePlaylists,
+    discoverView,
+    feedPlaylistSquare,
+    getComment,
+    h5TrackV2,
+    listReplies,
+    myListenStats,
+    myPrivacySetting,
+    recentPlayedTracks,
+    sug,
+    updateMyInfo,
+    updatePlaylistInfo,
     builtinPlaylistDetail,
     builtinRecommendPlaylists,
     builtinSearch,

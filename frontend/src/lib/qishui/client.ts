@@ -617,6 +617,166 @@ function qishuiLogout(): void {
     setQishuiCookie("")
 }
 
+async function qishuiCallEndpoint(key: string, args: Record<string, unknown> = {}): Promise<unknown> {
+    if (!useBuiltinQishui()) {
+        throw new Error("通用汽水接口调用仅支持应用内置接口")
+    }
+    return builtinAll.callQishuiEndpoint(key, args)
+}
+
+const qishuiEndpointNames: string[] = [...builtinAll.QISHUI_ENDPOINT_NAMES]
+
+const qishuiAlbumDetail = (albumId: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.albumDetail(albumId, params) as Promise<unknown>, "album/detail", { album_id: albumId, ...pickParams(params) })
+
+const qishuiArtistDetail = (artistId: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.artistDetail(artistId, params) as Promise<unknown>, "artist/detail", { artist_id: artistId, ...pickParams(params) })
+
+const qishuiArtistAlbums = (artistId: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.artistAlbums(artistId, params) as Promise<unknown>, "artist/albums", { artist_id: artistId, ...pickParams(params) })
+
+const qishuiArtistTracks = (artistId: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.artistTracks(artistId, params) as Promise<unknown>, "artist/tracks", { artist_id: artistId, ...pickParams(params) })
+
+const qishuiSug = (keyword: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.sug(keyword, params) as Promise<unknown>, "sug", { q: keyword, ...pickParams(params) })
+
+const qishuiH5TrackV2 = (trackId: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.h5TrackV2(trackId, params) as Promise<unknown>, "h5/track_v2", { track_id: trackId, device_platform: "web", ...pickParams(params) })
+
+const qishuiCreatePlaylist = (params: Record<string, unknown>) =>
+    builtinOrExternal(() => builtinAll.createPlaylist(params) as Promise<unknown>, "playlist/create", pickParams(params))
+
+const qishuiUpdatePlaylistInfo = (params: Record<string, unknown>) =>
+    builtinOrExternal(() => builtinAll.updatePlaylistInfo(params) as Promise<unknown>, "playlist/update", pickParams(params))
+
+const qishuiDeletePlaylists = (playlistIds: Array<string | number>) =>
+    builtinOrExternal(() => builtinAll.deletePlaylists(playlistIds) as Promise<unknown>, "playlist/delete", { playlist_ids: playlistIds.join(",") })
+
+const qishuiAppendPlaylistMedia = (playlistId: string, media: unknown[]) =>
+    builtinOrExternal(() => builtinAll.appendPlaylistMedia(playlistId, media) as Promise<unknown>, "playlist/media/append", { playlist_id: playlistId })
+
+const qishuiDeletePlaylistMedia = (playlistId: string, media: unknown[]) =>
+    builtinOrExternal(() => builtinAll.deletePlaylistMedia(playlistId, media) as Promise<unknown>, "playlist/media/delete", { playlist_id: playlistId })
+
+const qishuiDeletePlaylistTracks = (playlistId: string, trackIds: string[]) =>
+    builtinOrExternal(() => builtinAll.deletePlaylistTracks(playlistId, trackIds) as Promise<unknown>, "playlist/track/delete", { playlist_id: playlistId, delete_track_ids: trackIds.join(",") })
+
+const qishuiCollectTracks = (trackIds: string[]) =>
+    builtinOrExternal(() => builtinAll.collectTracks(trackIds) as Promise<unknown>, "collection/track", { track_ids: trackIds.join(",") })
+const qishuiCollectAlbums = (albumIds: string[]) =>
+    builtinOrExternal(() => builtinAll.collectAlbums(albumIds) as Promise<unknown>, "collection/album", { album_ids: albumIds.join(",") })
+const qishuiCollectArtists = (artistIds: string[]) =>
+    builtinOrExternal(() => builtinAll.collectArtists(artistIds) as Promise<unknown>, "collection/artist", { artist_ids: artistIds.join(",") })
+const qishuiCollectPlaylists = (playlistIds: string[]) =>
+    builtinOrExternal(() => builtinAll.collectPlaylists(playlistIds) as Promise<unknown>, "collection/playlist", { playlist_ids: playlistIds.join(",") })
+
+const qishuiMyListenStats = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.myListenStats(params) as Promise<unknown>, "me/listen/stats", pickParams(params))
+const qishuiUpdateMyInfo = (params: Record<string, unknown>) =>
+    builtinOrExternal(() => builtinAll.updateMyInfo(params) as Promise<unknown>, "me/update", pickParams(params))
+const qishuiMyPrivacySetting = () =>
+    builtinOrExternal(() => builtinAll.myPrivacySetting() as Promise<unknown>, "me/privacy/setting")
+const qishuiRecentPlayedTracks = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.recentPlayedTracks(params) as Promise<unknown>, "me/recently-played", pickParams(params))
+
+const qishuiDiscoverView = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.discoverView(params) as Promise<unknown>, "discover/view", pickParams(params))
+const qishuiFeedPlaylistSquare = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.feedPlaylistSquare(params) as Promise<unknown>, "feed/playlist/square", pickParams(params))
+
+const qishuiCreateComment = (params: Record<string, unknown>) =>
+    builtinOrExternal(() => builtinAll.createComment(params) as Promise<unknown>, "comment/create", pickParams(params))
+const qishuiDeleteComment = (params: Record<string, unknown>) =>
+    builtinOrExternal(() => builtinAll.deleteComment(params) as Promise<unknown>, "comment/delete", pickParams(params))
+const qishuiCommentAction = (params: Record<string, unknown>) =>
+    builtinOrExternal(() => builtinAll.commentAction(params) as Promise<unknown>, "comment/action", pickParams(params))
+const qishuiListReplies = (commentId: string, params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.listReplies(commentId, params) as Promise<unknown>, "comment/replies", { comment_id: commentId, ...pickParams(params) })
+const qishuiGetComment = (params: Record<string, unknown> = {}) =>
+    builtinOrExternal(() => builtinAll.getComment(params) as Promise<unknown>, "comment/detail", pickParams(params))
+
+async function qishuiRunSelfCheck(): Promise<Record<string, unknown>> {
+    const defs = builtinAll.QISHUI_ENDPOINT_DATA
+    const names = Object.keys(defs)
+    const allowedMethods = new Set(["GET", "POST", "DELETE"])
+    const invalidPaths: string[] = []
+    const invalidMethods: string[] = []
+    let paramPaths = 0
+    let official = 0
+    for (const [name, def] of Object.entries(defs)) {
+        if (def.o === 1) official += 1
+        for (const [method, path] of def.paths) {
+            if (!allowedMethods.has(method.toUpperCase())) invalidMethods.push(`${name}:${method}`)
+            if (!path.startsWith("/")) invalidPaths.push(`${name}:${path}`)
+            if (path.includes("${")) paramPaths += 1
+        }
+    }
+    const report: Record<string, unknown> = {
+        endpointCount: names.length,
+        officialCount: official,
+        invalidPaths,
+        invalidMethods,
+        parameterizedPaths: paramPaths,
+        cookiePresent: Boolean(getQishuiCookie()),
+        checks: [],
+    }
+    const checks: Array<Record<string, unknown>> = []
+    if (useBuiltinQishui()) {
+        try {
+            const mix = (await builtinAll.discoverMix({ count: 1 })) as Record<string, unknown>
+            checks.push({ name: "DiscoverMix", ok: Object.keys(mix).length > 0, blocks: Array.isArray(mix.inner_block) ? mix.inner_block.length : 0 })
+            let sampleTrackId = ""
+            const walk = (value: unknown) => {
+                if (sampleTrackId || !value) return
+                if (Array.isArray(value)) { value.forEach(walk); return }
+                if (typeof value !== "object") return
+                const record = value as Record<string, unknown>
+                if (record.entity && typeof record.entity === "object") {
+                    const track = (record.entity as Record<string, unknown>).track_wrapper as Record<string, unknown> | undefined
+                    const inner = (record.entity as Record<string, unknown>).track as Record<string, unknown> | undefined
+                    const id = (track?.track as Record<string, unknown> | undefined)?.id ?? inner?.id
+                    if (typeof id === "string" && id) { sampleTrackId = id; return }
+                }
+                Object.values(record).forEach(walk)
+            }
+            walk(mix)
+            if (sampleTrackId) {
+                try {
+                    const detail = await builtinAll.h5TrackV2(sampleTrackId)
+                    const track = (detail.track ?? {}) as Record<string, unknown>
+                    checks.push({ name: "GetH5TrackV2", ok: Boolean(track.name), trackId: sampleTrackId, trackName: String(track.name ?? "") })
+                } catch (error) {
+                    checks.push({ name: "GetH5TrackV2", ok: false, error: error instanceof Error ? error.message : String(error) })
+                }
+            }
+            if (getQishuiCookie()) {
+                try {
+                    const me = await qishuiAuthMe()
+                    checks.push({ name: "GetMyInfo", ok: Boolean(me.nickname || me.id), nickname: me.nickname })
+                } catch (error) {
+                    checks.push({ name: "GetMyInfo", ok: false, error: error instanceof Error ? error.message : String(error) })
+                }
+            }
+        } catch (error) {
+            checks.push({ name: "DiscoverMix", ok: false, error: error instanceof Error ? error.message : String(error) })
+        }
+    } else {
+        checks.push({ name: "mode", ok: false, note: "网页版使用外部代理，通用接口自检需在桌面/移动应用内执行" })
+    }
+    report.checks = checks
+    console.info("[汽水自检]", report)
+    return report
+}
+
+if (typeof window !== "undefined") {
+    ;(window as unknown as Record<string, unknown>).__qishui = {
+        callEndpoint: qishuiCallEndpoint,
+        selfCheck: qishuiRunSelfCheck,
+        endpoints: qishuiEndpointNames,
+    }
+}
+
 export {
     qishuiAudioInfo,
     qishuiAuthMe,
@@ -647,4 +807,34 @@ export {
     qishuiSongDetail,
     qishuiTrackDetail,
     qishuiVideoDetail,
+    qishuiAlbumDetail,
+    qishuiAppendPlaylistMedia,
+    qishuiArtistAlbums,
+    qishuiArtistDetail,
+    qishuiArtistTracks,
+    qishuiCallEndpoint,
+    qishuiCollectAlbums,
+    qishuiCollectArtists,
+    qishuiCollectPlaylists,
+    qishuiCollectTracks,
+    qishuiCommentAction,
+    qishuiCreateComment,
+    qishuiCreatePlaylist,
+    qishuiDeleteComment,
+    qishuiDeletePlaylistMedia,
+    qishuiDeletePlaylistTracks,
+    qishuiDeletePlaylists,
+    qishuiDiscoverView,
+    qishuiEndpointNames,
+    qishuiFeedPlaylistSquare,
+    qishuiGetComment,
+    qishuiH5TrackV2,
+    qishuiListReplies,
+    qishuiMyListenStats,
+    qishuiMyPrivacySetting,
+    qishuiRecentPlayedTracks,
+    qishuiRunSelfCheck,
+    qishuiSug,
+    qishuiUpdateMyInfo,
+    qishuiUpdatePlaylistInfo,
 }

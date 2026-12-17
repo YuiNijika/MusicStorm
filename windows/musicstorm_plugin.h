@@ -2066,7 +2066,7 @@ inline Json MusicStormPlugin::Dispatch(
         if (method.empty()) {
             method = "GET";
         }
-        if (method != "GET" && method != "POST") {
+        if (method != "GET" && method != "POST" && method != "DELETE") {
             throw KSMHostException(
                 "INVALID_ARGS",
                 "不支持的请求方法。"
@@ -2093,7 +2093,7 @@ inline Json MusicStormPlugin::Dispatch(
                 );
             }
         }
-        if (method == "POST") {
+        if (method != "GET") {
             request.body = StringField(payload, "body");
         }
         const std::string user_agent = StringField(payload, "userAgent");
