@@ -55,7 +55,7 @@ class MainActivity : Activity() {
             allowedPermissions = BuildConfig.KSM_PERMISSIONS.toList(),
             webViewConfig = webViewConfig,
             debug = BuildConfig.DEBUG,
-            plugins = listOf(MusicStormPlugin())
+            plugins = listOf(MusicStormPlugin(applicationContext))
         )
         nativeBridge = MusicStormNativeBridge()
         webViewHost.webView.addJavascriptInterface(nativeBridge, "musicStormNative")
@@ -224,13 +224,18 @@ class MainActivity : Activity() {
             Thread {
                 try {
                     val scope = hostServices.openFiles(listOf("audio/*"))
+                    val paths = scope?.let { opened ->
+                        hostServices.walk(opened.path).orEmpty()
+                            .filter { entry -> !entry.directory }
+                            .map { entry -> entry.path }
+                    }.orEmpty()
                     dispatchEvent(
                         "musicstorm:saf-picked",
                         JSONObject()
                             .put("ok", scope != null)
                             .put("cancelled", scope == null)
                             .put("kind", "files")
-                            .put("paths", scope?.files?.let(::JSONArray) ?: JSONArray())
+                            .put("paths", JSONArray(paths))
                             .toString()
                     )
                 } catch (error: Throwable) {

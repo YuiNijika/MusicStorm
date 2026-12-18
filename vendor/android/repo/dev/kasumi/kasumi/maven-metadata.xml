@@ -3,11 +3,13 @@
   <groupId>dev.kasumi</groupId>
   <artifactId>kasumi</artifactId>
   <versioning>
-    <latest>26.11.15</latest>
-    <release>26.11.15</release>
+    <latest>26.12.17</latest>
+    <release>26.12.17</release>
     <versions>
+      <version>26.11.12</version>
       <version>26.11.15</version>
+      <version>26.12.17</version>
     </versions>
-    <lastUpdated>20261115102115</lastUpdated>
+    <lastUpdated>20261218101310</lastUpdated>
   </versioning>
 </metadata>

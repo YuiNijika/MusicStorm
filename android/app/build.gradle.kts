@@ -24,6 +24,7 @@ val ksmVersion = providers.gradleProperty("ksmVersion")
     .orElse(androidConfig["version"] as? String ?: "26.11.15")
     .get()
 val ksmVersionCode = ksmVersion
+    .substringBefore('-')
     .split('.')
     .take(3)
     .fold(0) { code, part -> code * 100 + part.toInt() }
@@ -218,6 +219,6 @@ android {
 }
 
 dependencies {
-    implementation("dev.kasumi:kasumi:26.11.15")
+    implementation("dev.kasumi:kasumi:26.12.17")
 }
 

@@ -33,6 +33,7 @@ import {
     GITHUB_REPO_URL,
     openExternalUrl,
 } from "@/lib/open-external"
+import { isAndroid } from "@/lib/platform"
 import {
     notifyError,
     notifyInfo,
@@ -210,7 +211,11 @@ function UpdateTab() {
         <div className="space-y-3">
             <TabHeader
                 title="更新"
-                description="通过 GitHub Releases 检测；Windows 桌面支持一键自动更新"
+                description={
+                    isAndroid()
+                        ? "通过 GitHub Releases 检测；Android 支持下载 APK 并调起系统安装"
+                        : "通过 GitHub Releases 检测；Windows 支持一键自动更新"
+                }
             />
 
             <div className="space-y-3">
@@ -368,7 +373,9 @@ function UpdateTab() {
                         </div>
                     ) : updateState.phase === "installing" ? (
                         <p className="text-sm text-muted-foreground">
-                            正在打开安装程序，请按向导完成安装…
+                            {isAndroid()
+                                ? "正在下载 APK，完成后将调起系统安装程序…"
+                                : "正在打开安装程序，请按向导完成安装…"}
                         </p>
                     ) : null}
                 </SettingsGroup>
@@ -407,8 +414,9 @@ function UpdateTab() {
                     <DialogHeader>
                         <DialogTitle>更新到 v{latest}</DialogTitle>
                         <DialogDescription>
-                            将下载安装包并打开安装程序，请按向导选择安装目录完成更新。
-                            请保持网络连接。
+                            {isAndroid()
+                                ? "将下载 Android 安装包并调起系统安装程序；首次安装需允许安装未知应用。"
+                                : "将下载安装包并打开安装程序，请按向导选择安装目录完成更新。请保持网络连接。"}
                         </DialogDescription>
                     </DialogHeader>
                     <DialogFooter className="flex-row justify-end gap-2 sm:justify-end">

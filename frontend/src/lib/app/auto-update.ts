@@ -10,10 +10,10 @@ import { isAndroid, isMacOS, isTauriRuntime } from "@/lib/platform"
 
 const PROGRESS_EVENT = "musicstorm:update-progress"
 
-// 仅 Windows 桌面支持应用内自动更新：
-// macOS 无正式发布包，Android 走系统下载器，网页版无本地版本可更新
+// 仅 Windows 与 Android 原生应用支持应用内更新：
+// macOS 无正式发布包，网页版无本地版本可更新
 function isUpdaterSupported(): boolean {
-    return isTauriRuntime() && !isAndroid() && !isMacOS()
+    return isTauriRuntime() && !isMacOS()
 }
 
 // NSIS 安装包命名：MusicStorm_<版本>_x64-setup.exe
@@ -23,6 +23,19 @@ function findWindowsSetupAsset(
     const found = assets.find((asset) => asset.name.endsWith("-setup.exe"))
     if (!found) {
         throw new Error("当前平台没有可用安装包")
+    }
+    return found
+}
+
+// Android 安装包命名：MusicStorm-<版本>-android.apk
+function findAndroidApkAsset(
+    assets: GithubReleaseAsset[],
+): GithubReleaseAsset {
+    const found = assets.find((asset) =>
+        asset.name.toLowerCase().endsWith(".apk"),
+    )
+    if (!found) {
+        throw new Error("当前平台没有可用 APK")
     }
     return found
 }
@@ -48,6 +61,50 @@ const IDLE_STATE: UpdateDownloadState = {
  */
 async function downloadAndInstall(tag: string): Promise<void> {
     const assets = await fetchReleaseAssets(tag)
+    if (isAndroid()) {
+        const asset = findAndroidApkAsset(assets)
+        const existing = await invoke<string | null>("find_local_setup", {
+            expectedSize: asset.size > 0 ? asset.size : null,
+            expectedSha256: asset.sha256 ?? null,
+        })
+        if (existing) {
+            const result = await invoke<{ permissionRequired?: boolean }>(
+                "install_update",
+                { path: existing },
+            )
+            if (result?.permissionRequired) {
+                throw new Error("请在系统设置中允许安装未知应用后重试")
+            }
+            return
+        }
+        const urls = downloadSourceCandidates(asset.url)
+        let path: string | null = null
+        let lastError: Error | null = null
+        for (const url of urls) {
+            try {
+                path = await invoke<string>("download_update", {
+                    url,
+                    sha256: asset.sha256 ?? null,
+                    fileName: asset.name,
+                })
+                break
+            } catch (error) {
+                lastError =
+                    error instanceof Error ? error : new Error("下载 APK 失败")
+            }
+        }
+        if (!path) {
+            throw lastError ?? new Error("下载 APK 失败")
+        }
+        const result = await invoke<{ permissionRequired?: boolean }>(
+            "install_update",
+            { path },
+        )
+        if (result?.permissionRequired) {
+            throw new Error("请在系统设置中允许安装未知应用后重试")
+        }
+        return
+    }
     const asset = findWindowsSetupAsset(assets)
     // 本地已下载过且完整（大小/哈希一致）→ 不再重复下载，直接进入安装
     const existing = await invoke<string | null>("find_local_setup", {
@@ -100,6 +157,7 @@ function subscribeUpdateProgress(
 export {
     IDLE_STATE,
     downloadAndInstall,
+    findAndroidApkAsset,
     findWindowsSetupAsset,
     isUpdaterSupported,
     subscribeUpdateProgress,

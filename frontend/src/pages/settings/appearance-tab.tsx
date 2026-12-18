@@ -63,7 +63,7 @@ import {
     type LyricsAlign,
 } from "@/lib/player/full-player-prefs"
 import { notifyFromError, notifySuccess, notifyWarning } from "@/lib/notify"
-import { isNativeMacOS } from "@/lib/platform"
+import { isAndroid, isNativeMacOS } from "@/lib/platform"
 import { fetchBingWallpaper } from "@/lib/bing/wallpaper"
 import { getNeteaseBaseUrl } from "@/lib/netease/client"
 import { THEME_DEFINITIONS, getThemeDefinition } from "@/lib/theme/themes"
@@ -390,6 +390,7 @@ function AppearanceTab({
                     />
                 </SettingsGroup>
 
+                {!isAndroid() ? (
                 <SettingsGroup
                     className="lg:col-span-2"
                     title="桌面歌词与迷你播放器"
@@ -458,6 +459,7 @@ function AppearanceTab({
                         }
                     />
                 </SettingsGroup>
+                ) : null}
 
                 <SettingsGroup
                     title="明暗与色调"

@@ -1,7 +1,15 @@
 package com.yuinijika.musicstorm
 
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.Settings
 import android.util.Base64
+import androidx.core.content.FileProvider
 import dev.kasumi.app.bridge.KSMHostException
 import dev.kasumi.app.bridge.KSMHttpHeader
 import dev.kasumi.app.bridge.KSMHttpPolicy
@@ -14,6 +22,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -22,7 +33,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
-class MusicStormPlugin : KSMPlugin {
+class MusicStormPlugin(
+    private val appContext: Context? = null
+) : KSMPlugin {
     override val id: String = "musicstorm"
     override val commands: Set<String> = setOf(COMMAND)
     override val permissions: Set<String> = setOf(PERMISSION)
@@ -108,6 +121,17 @@ class MusicStormPlugin : KSMPlugin {
             )
             "read_text_file" -> readTextFile(context, payload)
             "pick_text_file" -> pickTextFile(context)
+            "pick_music_folder" -> pickMusicFolder(context)
+            "pick_music_files" -> pickMusicFiles(context)
+            "pick_cover_image" -> pickCoverImage(context)
+            "pick_download_folder" -> "Music/MusicStorm"
+            "prepare_local_media" -> prepareLocalMedia(payload)
+            "save_url_to_file" -> saveUrlToFile(context, payload)
+            "save_audio_to_directory" ->
+                saveAudioToDirectory(context, payload)
+            "find_local_setup" -> findLocalSetup(context, payload)
+            "download_update" -> downloadUpdate(context, payload)
+            "install_update" -> installUpdate(context, payload)
             "db_get_setting" -> dbGetSetting(context, payload)
             "db_set_setting" -> dbSetSetting(context, payload)
             "db_upsert_folder" -> dbUpsertFolder(context, payload)
@@ -162,10 +186,6 @@ class MusicStormPlugin : KSMPlugin {
             "pick_ffmpeg_executable" -> context.hostServices
                 ?.pickExternalTool("ffmpeg")
                 ?: JSONObject.NULL
-            "pick_music_folder", "pick_music_files" -> throw KSMHostException(
-                "NOT_SUPPORTED",
-                "Use the Android document picker for local music."
-            )
             "macos_now_playing_update", "macos_now_playing_clear" ->
                 JSONObject().put("supported", false)
             else -> throw KSMHostException(
@@ -231,6 +251,690 @@ class MusicStormPlugin : KSMPlugin {
             "IO_ERROR",
             "The text file could not be read."
         )
+    }
+
+    private fun pickMusicFolder(context: KSMPluginContext): Any {
+        val host = context.hostServices ?: throw KSMHostException(
+            "NOT_SUPPORTED",
+            "The Android file service is not configured."
+        )
+        val scope = host.openFolder(listOf("audio/*")) ?: return JSONObject.NULL
+        return scope.path
+    }
+
+    private fun pickMusicFiles(context: KSMPluginContext): Any {
+        val host = context.hostServices ?: throw KSMHostException(
+            "NOT_SUPPORTED",
+            "The Android file service is not configured."
+        )
+        val scope = host.openFiles(listOf("audio/*")) ?: return JSONObject.NULL
+        val files = host.walk(scope.path).orEmpty()
+            .filter { entry -> !entry.directory && isAudioFile(entry.name) }
+            .map { entry -> entry.path }
+        return if (files.isEmpty()) JSONObject.NULL else JSONArray(files)
+    }
+
+    private fun pickCoverImage(context: KSMPluginContext): Any {
+        val host = context.hostServices ?: throw KSMHostException(
+            "NOT_SUPPORTED",
+            "The Android file service is not configured."
+        )
+        val path = host.openFile(listOf("image/*")) ?: return JSONObject.NULL
+        val bytes = host.readPickedBytes(path)
+            ?: throw KSMHostException(
+                "IO_ERROR",
+                "The cover image could not be read."
+            )
+        return cacheCoverBytes(context, bytes, imageMime(bytes))
+    }
+
+    private fun prepareLocalMedia(payload: JSONObject): Any {
+        val path = payload.optString("path").trim()
+        return if (path.isEmpty()) JSONObject.NULL else path
+    }
+
+    private fun saveUrlToFile(
+        context: KSMPluginContext,
+        payload: JSONObject
+    ): Any {
+        val host = context.hostServices ?: throw KSMHostException(
+            "NOT_SUPPORTED",
+            "The Android file service is not configured."
+        )
+        val defaultName = safeDownloadName(
+            payload.optString("defaultName"),
+            "track.mp3"
+        )
+        val picked = host.saveFile(defaultName) ?: return JSONObject.NULL
+        val bytes = readSourceBytes(context, payload, MAX_SAVE_BYTES)
+        if (!host.writePickedBytes(picked, bytes)) {
+            throw KSMHostException(
+                "IO_ERROR",
+                "The file could not be saved."
+            )
+        }
+        return picked
+    }
+
+    private fun saveAudioToDirectory(
+        context: KSMPluginContext,
+        payload: JSONObject
+    ): String {
+        val app = appContext ?: throw KSMHostException(
+            "NOT_SUPPORTED",
+            "The Android media service is not configured."
+        )
+        val directory = normalizeMediaDirectory(
+            payload.optString("directory").trim()
+        )
+        val fileName = safeDownloadName(
+            payload.optString("defaultName"),
+            "track.mp3"
+        )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = app.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, audioMime(fileName))
+                put(MediaStore.MediaColumns.RELATIVE_PATH, directory)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(
+                MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+                values
+            ) ?: throw KSMHostException(
+                "IO_ERROR",
+                "The audio file could not be created."
+            )
+            try {
+                val output = resolver.openOutputStream(uri)
+                    ?: throw KSMHostException(
+                        "IO_ERROR",
+                        "The audio file could not be opened."
+                    )
+                output.use { stream ->
+                    writePayloadSource(
+                        context,
+                        payload,
+                        stream,
+                        MAX_SAVE_BYTES
+                    )
+                }
+                val completed = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                resolver.update(uri, completed, null, null)
+            } catch (error: Exception) {
+                resolver.delete(uri, null, null)
+                if (error is KSMHostException) {
+                    throw error
+                }
+                throw KSMHostException(
+                    "IO_ERROR",
+                    error.message ?: "The audio file could not be saved."
+                )
+            }
+            return "${directory.trimEnd('/')}/$fileName"
+        }
+        val base = app.getExternalFilesDir(Environment.DIRECTORY_MUSIC)
+            ?: File(app.filesDir, "Music")
+        val subdirectory = directory
+            .removePrefix("Music/")
+            .trim('/')
+            .ifEmpty { "MusicStorm" }
+        val folder = File(base, subdirectory)
+        if (!folder.exists() && !folder.mkdirs()) {
+            throw KSMHostException(
+                "IO_ERROR",
+                "The download directory could not be created."
+            )
+        }
+        val target = uniqueFile(folder, fileName)
+        try {
+            target.outputStream().use { stream ->
+                writePayloadSource(context, payload, stream, MAX_SAVE_BYTES)
+            }
+        } catch (error: Exception) {
+            target.delete()
+            if (error is KSMHostException) {
+                throw error
+            }
+            throw KSMHostException(
+                "IO_ERROR",
+                error.message ?: "The audio file could not be saved."
+            )
+        }
+        return target.absolutePath
+    }
+
+    private fun findLocalSetup(
+        context: KSMPluginContext,
+        payload: JSONObject
+    ): Any {
+        val fileSystem = context.fileSystem ?: return JSONObject.NULL
+        val expectedSize = payload.optLong("expectedSize", 0L)
+        val expectedHash = payload.optString("expectedSha256")
+            .trim()
+            .lowercase(Locale.ROOT)
+        val entries = fileSystem.readDir("app://cache/updates")
+            ?: return JSONObject.NULL
+        for (entry in entries) {
+            if (
+                entry.kind == dev.kasumi.app.bridge.KSMFileKind.DIRECTORY ||
+                !entry.name.endsWith(".apk", ignoreCase = true)
+            ) {
+                continue
+            }
+            if (expectedSize > 0L && entry.size != expectedSize) {
+                continue
+            }
+            if (expectedHash.isNotEmpty()) {
+                val file = fileSystem.resolveReadableFile(entry.path)
+                    ?: continue
+                val actual = file.inputStream().use { stream ->
+                    sha256Stream(stream)
+                }
+                if (actual != expectedHash) {
+                    continue
+                }
+            }
+            return entry.path
+        }
+        return JSONObject.NULL
+    }
+
+    private fun downloadUpdate(
+        context: KSMPluginContext,
+        payload: JSONObject
+    ): String {
+        val fileSystem = context.fileSystem ?: throw KSMHostException(
+            "NOT_SUPPORTED",
+            "The Android file service is not configured."
+        )
+        val url = payload.optString("url").trim()
+        if (url.isEmpty()) {
+            throw KSMHostException("INVALID_ARGS", "url is required.")
+        }
+        val fallbackName = when {
+            URL(url).path.endsWith(".apk", ignoreCase = true) ->
+                URL(url).path.substringAfterLast('/')
+            else -> "MusicStorm-update.apk"
+        }
+        var fileName = safeDownloadName(
+            payload.optString("fileName").trim().ifEmpty { fallbackName },
+            "MusicStorm-update.apk"
+        )
+        if (!fileName.endsWith(".apk", ignoreCase = true)) {
+            fileName += ".apk"
+        }
+        val path = "app://cache/updates/$fileName"
+        val target = fileSystem.resolveWritableFile(path)
+            ?: throw KSMHostException(
+                "PERMISSION_DENIED",
+                "The update target is outside the writable sandbox."
+            )
+        val parent = target.parentFile ?: throw KSMHostException(
+            "IO_ERROR",
+            "The update directory is invalid."
+        )
+        if (!parent.exists() && !parent.mkdirs()) {
+            throw KSMHostException(
+                "IO_ERROR",
+                "The update directory could not be created."
+            )
+        }
+        val temporary = File(parent, "${target.name}.part")
+        if (temporary.exists()) {
+            temporary.delete()
+        }
+        val expectedHash = payload.optString("sha256")
+            .trim()
+            .lowercase(Locale.ROOT)
+        val actualHash = try {
+            downloadUrlToFile(
+                url,
+                temporary,
+                "MusicStorm/${BuildConfig.VERSION_NAME}",
+                MAX_UPDATE_BYTES
+            )
+        } catch (error: Exception) {
+            temporary.delete()
+            if (error is KSMHostException) {
+                throw error
+            }
+            throw KSMHostException(
+                "IO_ERROR",
+                error.message ?: "The update package could not be downloaded."
+            )
+        }
+        if (expectedHash.isNotEmpty() && actualHash != expectedHash) {
+            temporary.delete()
+            throw KSMHostException(
+                "IO_ERROR",
+                "The update package hash does not match."
+            )
+        }
+        if (target.exists() && !target.delete()) {
+            temporary.delete()
+            throw KSMHostException(
+                "IO_ERROR",
+                "The previous update package could not be replaced."
+            )
+        }
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+        return path
+    }
+
+    private fun installUpdate(
+        context: KSMPluginContext,
+        payload: JSONObject
+    ): Any {
+        val app = appContext ?: throw KSMHostException(
+            "NOT_SUPPORTED",
+            "The Android installer service is not configured."
+        )
+        val path = payload.optString("path").trim()
+        if (path.isEmpty()) {
+            throw KSMHostException("INVALID_ARGS", "path is required.")
+        }
+        val file = context.fileSystem?.resolveReadableFile(path)
+            ?.takeIf { it.isFile }
+            ?: throw KSMHostException(
+                "NOT_FOUND",
+                "The update package was not found."
+            )
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !app.packageManager.canRequestPackageInstalls()
+        ) {
+            try {
+                app.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${app.packageName}")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            } catch (_: RuntimeException) {
+                throw KSMHostException(
+                    "PERMISSION_DENIED",
+                    "Allow installing unknown apps and try again."
+                )
+            }
+            return JSONObject()
+                .put("installed", false)
+                .put("permissionRequired", true)
+        }
+        val uri = FileProvider.getUriForFile(
+            app,
+            "${app.packageName}.fileprovider",
+            file
+        )
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(
+                uri,
+                "application/vnd.android.package-archive"
+            )
+            .addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+            )
+        try {
+            app.startActivity(intent)
+        } catch (_: RuntimeException) {
+            throw KSMHostException(
+                "NOT_SUPPORTED",
+                "The system package installer is unavailable."
+            )
+        }
+        return JSONObject().put("installed", true)
+    }
+
+    private fun readSourceBytes(
+        context: KSMPluginContext,
+        payload: JSONObject,
+        maxBytes: Long
+    ): ByteArray {
+        val sourcePath = payload.optString("sourcePath").trim()
+        val url = payload.optString("url").trim()
+        if (sourcePath.isNotEmpty()) {
+            if (sourcePath.startsWith("app://picked/")) {
+                return context.hostServices?.readPickedBytes(sourcePath)
+                    ?: throw KSMHostException(
+                        "IO_ERROR",
+                        "The source file could not be read."
+                    )
+            }
+            val file = context.fileSystem?.resolveReadableFile(sourcePath)
+            if (file != null && file.isFile) {
+                return file.inputStream().use { stream ->
+                    readBytesLimited(stream, maxBytes)
+                }
+            }
+            val picked = context.hostServices?.readPickedBytes(sourcePath)
+            if (picked != null) {
+                return picked
+            }
+            throw KSMHostException(
+                "IO_ERROR",
+                "The source file could not be read."
+            )
+        }
+        if (url.isEmpty()) {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "A source path or URL is required."
+            )
+        }
+        val connection = openHttpsConnection(url)
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw KSMHostException(
+                    "IO_ERROR",
+                    "The download failed with HTTP $status."
+                )
+            }
+            val declared = connection.contentLengthLong
+            if (declared > maxBytes) {
+                throw KSMHostException(
+                    "RESOURCE_LIMIT",
+                    "The download exceeds the maximum size."
+                )
+            }
+            return connection.inputStream.use { stream ->
+                readBytesLimited(stream, maxBytes)
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun writePayloadSource(
+        context: KSMPluginContext,
+        payload: JSONObject,
+        output: OutputStream,
+        maxBytes: Long
+    ) {
+        val sourcePath = payload.optString("sourcePath").trim()
+        val url = payload.optString("url").trim()
+        if (sourcePath.isNotEmpty()) {
+            if (sourcePath.startsWith("app://picked/")) {
+                val bytes = context.hostServices?.readPickedBytes(sourcePath)
+                    ?: throw KSMHostException(
+                        "IO_ERROR",
+                        "The source file could not be read."
+                    )
+                if (bytes.size.toLong() > maxBytes) {
+                    throw KSMHostException(
+                        "RESOURCE_LIMIT",
+                        "The source file exceeds the maximum size."
+                    )
+                }
+                output.write(bytes)
+                return
+            }
+            val file = context.fileSystem?.resolveReadableFile(sourcePath)
+            if (file != null && file.isFile) {
+                file.inputStream().use { stream ->
+                    copyLimited(stream, output, maxBytes)
+                }
+                return
+            }
+            val bytes = context.hostServices?.readPickedBytes(sourcePath)
+                ?: throw KSMHostException(
+                    "IO_ERROR",
+                    "The source file could not be read."
+                )
+            if (bytes.size.toLong() > maxBytes) {
+                throw KSMHostException(
+                    "RESOURCE_LIMIT",
+                    "The source file exceeds the maximum size."
+                )
+            }
+            output.write(bytes)
+            return
+        }
+        if (url.isEmpty()) {
+            throw KSMHostException(
+                "INVALID_ARGS",
+                "A source path or URL is required."
+            )
+        }
+        val connection = openHttpsConnection(url)
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw KSMHostException(
+                    "IO_ERROR",
+                    "The download failed with HTTP $status."
+                )
+            }
+            val declared = connection.contentLengthLong
+            if (declared > maxBytes) {
+                throw KSMHostException(
+                    "RESOURCE_LIMIT",
+                    "The download exceeds the maximum size."
+                )
+            }
+            connection.inputStream.use { stream ->
+                copyLimited(stream, output, maxBytes)
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun openHttpsConnection(url: String): HttpURLConnection {
+        val parsed = KSMHttpPolicy.parseHttpUrl(url, httpsOnly = true)
+            ?: throw KSMHostException(
+                "INVALID_ARGS",
+                "url must use HTTPS."
+            )
+        val connection = (parsed.openConnection() as? HttpURLConnection)
+            ?: throw KSMHostException(
+                "IO_ERROR",
+                "The HTTPS connection failed."
+            )
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 30_000
+        connection.instanceFollowRedirects = true
+        connection.useCaches = false
+        connection.setRequestProperty("User-Agent", "MusicStorm/26")
+        connection.setRequestProperty("Accept", "*/*")
+        return connection
+    }
+
+    private fun readBytesLimited(
+        input: InputStream,
+        maxBytes: Long
+    ): ByteArray {
+        input.use { stream ->
+            val output = ByteArrayOutputStream()
+            copyLimited(stream, output, maxBytes)
+            return output.toByteArray()
+        }
+    }
+
+    private fun copyLimited(
+        input: InputStream,
+        output: OutputStream,
+        maxBytes: Long
+    ): Long {
+        val buffer = ByteArray(16 * 1024)
+        var total = 0L
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) {
+                break
+            }
+            total += read
+            if (total > maxBytes) {
+                throw KSMHostException(
+                    "RESOURCE_LIMIT",
+                    "The file exceeds the maximum size."
+                )
+            }
+            output.write(buffer, 0, read)
+        }
+        return total
+    }
+
+    private fun downloadUrlToFile(
+        url: String,
+        target: File,
+        userAgent: String,
+        maxBytes: Long
+    ): String {
+        val connection = openHttpsConnection(url)
+        connection.setRequestProperty("User-Agent", userAgent)
+        try {
+            val status = connection.responseCode
+            if (status !in 200..299) {
+                throw KSMHostException(
+                    "IO_ERROR",
+                    "The download failed with HTTP $status."
+                )
+            }
+            val declared = connection.contentLengthLong
+            if (declared > maxBytes) {
+                throw KSMHostException(
+                    "RESOURCE_LIMIT",
+                    "The download exceeds the maximum size."
+                )
+            }
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(32 * 1024)
+            var total = 0L
+            connection.inputStream.use { input ->
+                target.outputStream().use { output ->
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read < 0) {
+                            break
+                        }
+                        total += read
+                        if (total > maxBytes) {
+                            throw KSMHostException(
+                                "RESOURCE_LIMIT",
+                                "The download exceeds the maximum size."
+                            )
+                        }
+                        digest.update(buffer, 0, read)
+                        output.write(buffer, 0, read)
+                    }
+                    output.flush()
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun sha256Stream(input: InputStream): String {
+        input.use { stream ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = ByteArray(32 * 1024)
+            while (true) {
+                val read = stream.read(buffer)
+                if (read < 0) {
+                    break
+                }
+                digest.update(buffer, 0, read)
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+    }
+
+    private fun safeDownloadName(raw: String, fallback: String): String {
+        val cleaned = raw
+            .replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_")
+            .trim()
+            .trimStart('.')
+            .take(MAX_FILE_NAME_LENGTH)
+        return cleaned.ifEmpty { fallback }
+    }
+
+    private fun normalizeMediaDirectory(raw: String): String {
+        val parts = raw
+            .replace('\\', '/')
+            .trim('/')
+            .split('/')
+            .filter { it.isNotEmpty() && it != "." && it != ".." }
+            .map { segment ->
+                segment.replace(Regex("[^A-Za-z0-9 _-]"), "_")
+            }
+        val normalized = parts.joinToString("/").ifEmpty {
+            "Music/MusicStorm"
+        }
+        return "$normalized/"
+    }
+
+    private fun audioMime(name: String): String {
+        val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        return when (extension) {
+            "flac" -> "audio/flac"
+            "m4a" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "wav" -> "audio/wav"
+            "ogg" -> "audio/ogg"
+            "opus" -> "audio/opus"
+            "ape" -> "audio/ape"
+            "wma" -> "audio/x-ms-wma"
+            else -> "audio/mpeg"
+        }
+    }
+
+    private fun imageMime(bytes: ByteArray): String {
+        if (bytes.size >= 8 &&
+            bytes[0] == 0x89.toByte() &&
+            bytes[1] == 0x50.toByte() &&
+            bytes[2] == 0x4E.toByte() &&
+            bytes[3] == 0x47.toByte()
+        ) {
+            return "image/png"
+        }
+        if (bytes.size >= 6 &&
+            bytes[0] == 0x47.toByte() &&
+            bytes[1] == 0x49.toByte() &&
+            bytes[2] == 0x46.toByte()
+        ) {
+            return "image/gif"
+        }
+        if (bytes.size >= 12 &&
+            bytes[0] == 0x52.toByte() &&
+            bytes[1] == 0x49.toByte() &&
+            bytes[2] == 0x46.toByte() &&
+            bytes[3] == 0x46.toByte() &&
+            bytes[8] == 0x57.toByte() &&
+            bytes[9] == 0x45.toByte() &&
+            bytes[10] == 0x42.toByte() &&
+            bytes[11] == 0x50.toByte()
+        ) {
+            return "image/webp"
+        }
+        return "image/jpeg"
+    }
+
+    private fun uniqueFile(folder: File, name: String): File {
+        var candidate = File(folder, name)
+        if (!candidate.exists()) {
+            return candidate
+        }
+        val dot = name.lastIndexOf('.')
+        val stem = if (dot > 0) name.substring(0, dot) else name
+        val extension = if (dot > 0) name.substring(dot) else ""
+        var index = 1
+        while (true) {
+            candidate = File(folder, "$stem ($index)$extension")
+            if (!candidate.exists()) {
+                return candidate
+            }
+            index += 1
+        }
     }
 
     private fun database(context: KSMPluginContext): String {
@@ -985,17 +1689,27 @@ class MusicStormPlugin : KSMPlugin {
             "NOT_SUPPORTED",
             "The Android media service is not configured."
         )
+        val displayNames = mutableMapOf<String, String>()
+        fun nameFor(path: String): String {
+            if (!path.startsWith("app://scope/")) {
+                return path.substringAfterLast('/')
+            }
+            displayNames[path]?.let { return it }
+            val scopeRoot = "app://scope/" +
+                path.removePrefix("app://scope/").substringBefore('/')
+            host.walk(scopeRoot).orEmpty().forEach { entry ->
+                displayNames[entry.path] = entry.name
+            }
+            return displayNames[path] ?: path.substringAfterLast('/')
+        }
         return JSONArray(
             (0 until paths.length()).mapNotNull { index ->
                 val path = paths.optString(index)
-                if (!isAudioFile(path)) {
+                val name = nameFor(path)
+                if (!isAudioFile(name)) {
                     return@mapNotNull null
                 }
-                trackFromProbe(
-                    path,
-                    path.substringAfterLast('/'),
-                    host.probeMedia(path)
-                )
+                trackFromProbe(path, name, host.probeMedia(path))
             }
         )
     }
@@ -1817,12 +2531,16 @@ class MusicStormPlugin : KSMPlugin {
         const val PERMISSION = "app.musicstorm"
         const val EVENT = "app.musicstorm.event"
         private const val MAX_COVER_BYTES = 16 * 1024 * 1024
+        private const val MAX_SAVE_BYTES = 200L * 1024 * 1024
+        private const val MAX_UPDATE_BYTES = 300L * 1024 * 1024
+        private const val MAX_FILE_NAME_LENGTH = 160
 
         /**
          * 网易云内置 API 的宿主 cookie jar 前缀，与桌面端 kNeteaseCookieJarPrefix 对应。
          * 每次请求拼接递增序号作为独占 jar，避免游客/匿名回包的空 MUSIC_U 串进登录请求。
          */
         private const val NETEASE_COOKIE_JAR = "musicstorm-netease"
+        private const val QISHUI_COOKIE_JAR = "musicstorm-qishui"
 
         private val AUDIO_EXTENSIONS = setOf(
             "mp3", "flac", "wav", "m4a", "aac", "ogg", "opus", "wma", "ape"

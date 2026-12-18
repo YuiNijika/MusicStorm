@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core"
 
 import { resolvePlayableUrl } from "@/lib/music/resolve-url"
-import { isAndroid, isTauriRuntime } from "@/lib/platform"
+import { isTauriRuntime } from "@/lib/platform"
 import type { Track } from "@/lib/types"
 
 type PlaylistDownloadProgress = {
@@ -34,12 +34,12 @@ const MAX_REPORTED_FAILURES = 50
 const MAX_FILE_STEM_LENGTH = 150
 
 function canBatchDownload(): boolean {
-    return isTauriRuntime() && !isAndroid()
+    return isTauriRuntime()
 }
 
 async function chooseDownloadDirectory(): Promise<string | null> {
     if (!canBatchDownload()) {
-        throw new Error("批量下载仅支持桌面应用")
+        throw new Error("批量下载仅支持桌面与 Android 应用")
     }
     return invoke<string | null>("pick_download_folder")
 }
@@ -88,7 +88,7 @@ async function downloadPlaylistTracks(
     input: DownloadPlaylistInput,
 ): Promise<PlaylistDownloadResult> {
     if (!canBatchDownload()) {
-        throw new Error("批量下载仅支持桌面应用")
+        throw new Error("批量下载仅支持桌面与 Android 应用")
     }
 
     const unique = new Map<string, Track>()
