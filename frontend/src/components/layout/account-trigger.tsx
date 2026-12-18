@@ -1,4 +1,4 @@
-import { LogIn } from "lucide-react"
+import { User } from "lucide-react"
 import type { ReactNode } from "react"
 
 import { cn } from "@/lib/utils"
@@ -35,7 +35,7 @@ function AccountTriggerFallback({
             className="flex shrink-0 items-center justify-center rounded-full bg-[var(--surface-fill)] text-muted-foreground"
             style={{ width: pixels, height: pixels }}
         >
-            {children ?? <LogIn className="size-3.5" />}
+            {children ?? <User className="size-4" strokeWidth={1.9} />}
         </span>
     )
 }

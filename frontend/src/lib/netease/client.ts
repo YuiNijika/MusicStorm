@@ -18,6 +18,7 @@ import {
     handleLoginFailure,
     isNeedLoginBody,
 } from "@/lib/netease/session-guard"
+import { isAndroid } from "@/lib/platform"
 import { resolveRealIp } from "@/lib/netease/native/real-ip"
 import {
     isTauriRuntime,
@@ -516,8 +517,14 @@ async function neteaseLoginRequest<T>(options: {
     // 对齐 Tauri2：桌面内置模式登录直接走同一套 reqwest(rustls) 后端请求
     // 163 eapi（宿主插件的网易云 HTTP 通道已切换为 Tauri2 同款 reqwest），
     // 扫码 key/create/check 与后续接口共享同一设备指纹与 TLS 指纹。
-    // 浏览器/测试环境或外置模式仍走外部 API 源。
-    if (getApiSettings().mode === "integrated" && isTauriRuntime()) {
+    // Android 宿主是 Java HttpsURLConnection（Conscrypt），163 会把登录握手判为
+    // 10004「当前登录存在安全风险，请稍后再试」且不签发 MUSIC_U；Android 登录握手
+    // 统一改走外部 API 源（服务端 undici/OpenSSL 通道），其余接口仍走内置模式。
+    if (
+        getApiSettings().mode === "integrated" &&
+        isTauriRuntime() &&
+        !isAndroid()
+    ) {
         return neteaseRequest<T>({
             path: options.path,
             params: options.params,
