@@ -28,7 +28,7 @@ import { usePlayerHotkeys } from "@/hooks/use-player-hotkeys"
 import { useDeepLinkPlayback } from "@/hooks/use-deep-link-playback"
 import { useGlobalShortcuts } from "@/hooks/use-global-shortcuts"
 import { useTrayCommands } from "@/hooks/use-tray-commands"
-import { isNativeMacOS } from "@/lib/platform"
+import { isAndroid, isNativeMacOS } from "@/lib/platform"
 import { isWebMode } from "@/lib/web-mode"
 import { buildAppLink } from "@/lib/share/share"
 import { probeMusicStormApp } from "@/lib/app/protocol-detect"
@@ -191,8 +191,8 @@ function AppShell({
             >
                 跳到主要内容
             </a>
-            {!nativeMacOS ? (
-                <div className="app-titlebar-slot hidden md:block">
+            {!nativeMacOS && !isAndroid() ? (
+                <div className="app-titlebar-slot">
                     <TitleBar
                         style={titleBarStyle}
                         onOpenUpdate={onOpenUpdate}
@@ -208,7 +208,9 @@ function AppShell({
                     {/* 网页版下载提示条：主面板顶部；桌面版不渲染 */}
                     <DownloadBanner />
 
-                    <MobileNavBar activeRoute={activeRoute === "feedback" ? "settings" : activeRoute} onNavigate={onNavigate} showActive={detail?.type !== "comments"} />
+                    {isAndroid() ? (
+                        <MobileNavBar activeRoute={activeRoute === "feedback" ? "settings" : activeRoute} onNavigate={onNavigate} showActive={detail?.type !== "comments"} />
+                    ) : null}
 
                     <main
                         id="main-content"

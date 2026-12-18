@@ -7,10 +7,12 @@ import { initializeKasumiBridge } from "@/lib/tauri/runtime"
 
 initializeKasumiBridge()
 
-// 挂平台标记供 CSS 定向降级
-if (isAndroid()) {
-    document.documentElement.dataset.platform = "android"
-}
+// 挂平台标记供 CSS 定向区分：Android 才使用移动壳，Windows 缩窄仍保留标题栏与窗口按钮
+document.documentElement.dataset.platform = isAndroid()
+    ? "android"
+    : typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
+      ? "windows"
+      : "desktop"
 
 function consoleLog(): void {
     console.log(`

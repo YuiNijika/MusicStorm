@@ -33,16 +33,11 @@ import { useFrontendMode } from "@/components/app/frontend-mode-provider"
 import { useTheme } from "@/components/app/theme-provider"
 import { AccountMenu as BilibiliAccountMenu } from "@/components/bilibili/account-menu"
 import { ModeSwitch } from "@/components/layout/mode-switch"
-import { ModeIcon } from "@/components/mode-icon"
 import { QishuiAccountMenu } from "@/components/qishui/account-menu"
 import {
     DropdownMenu,
     DropdownMenuContent,
-    DropdownMenuGroup,
     DropdownMenuItem,
-    DropdownMenuLabel,
-    DropdownMenuRadioGroup,
-    DropdownMenuRadioItem,
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
@@ -61,7 +56,6 @@ import {
     resolveAccentHue,
 } from "@/lib/appearance/appearance-prefs"
 import { bilibiliImageReferrerPolicy } from "@/lib/bilibili/image"
-import type { FrontendMode } from "@/lib/frontend-mode"
 import { openNeteaseRegister } from "@/lib/netease/open-register"
 import { isAndroid } from "@/lib/platform"
 import type { AppRoute } from "@/lib/routes"
@@ -82,11 +76,11 @@ const ICONS: Record<AppRoute, LucideIcon> = {
     settings: Settings2,
 }
 
-const MODE_TITLES: Record<FrontendMode, string> = {
-    netease: "网易云音乐",
-    qishui: "汽水音乐",
-    bilibili: "哔哩哔哩",
-}
+const THEME_OPTIONS = [
+    { id: "system", label: "系统", Icon: Monitor },
+    { id: "light", label: "浅色", Icon: SunMedium },
+    { id: "dark", label: "深色", Icon: MoonStar },
+] as const
 
 type NavItem = {
     id: AppRoute
@@ -112,14 +106,14 @@ type MobileNavBarProps = {
 
 function pageTitle(
     route: AppRoute,
-    mode: FrontendMode,
     visibleModules: NavItem[],
 ): string {
+    // 首页/模式根页统一展示全局品牌，不再暴露当前音乐来源模式
+    if (route === "home" || route === "qishui" || route === "bilibili") {
+        return "MusicStorm"
+    }
     if (route === "settings" || route === "feedback") {
         return "设置"
-    }
-    if (route === "home" || route === "qishui" || route === "bilibili") {
-        return MODE_TITLES[mode]
     }
     if (route === "discover") {
         return "发现"
@@ -129,7 +123,7 @@ function pageTitle(
     }
     return (
         visibleModules.find((module) => module.id === route)?.label ??
-        MODE_TITLES[mode]
+        "MusicStorm"
     )
 }
 
@@ -164,7 +158,7 @@ function MobileNavBar({
 
     const customActive = appearance.accent === "custom"
     const customHue = resolveAccentHue(appearance)
-    const title = pageTitle(activeRoute, mode, visibleModules)
+    const title = pageTitle(activeRoute, visibleModules)
 
     const navItem = (module: NavItem, icon: LucideIcon) => {
         const Icon = icon
@@ -208,7 +202,7 @@ function MobileNavBar({
         <>
             <nav
                 aria-label="主导航"
-                className="mobile-nav-bar md:hidden"
+                className="mobile-nav-bar"
                 style={
                     isAndroid() && !isWebMode()
                         ? { paddingTop: "env(safe-area-inset-top)" }
@@ -247,7 +241,7 @@ function MobileNavBar({
                             <Search className="size-5" strokeWidth={2} />
                         </button>
 
-                        {/* 调色板：移动端快捷改明暗、色调、毛玻璃与内容宽度 */}
+                        {/* 调色板：移动端紧凑重排，小屏隐藏内容宽度 */}
                         <DropdownMenu>
                             <DropdownMenuTrigger
                                 aria-label="调色板"
@@ -259,192 +253,247 @@ function MobileNavBar({
                             <DropdownMenuContent
                                 side="bottom"
                                 align="end"
-                                className="max-h-[min(78dvh,620px)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto p-3"
+                                sideOffset={8}
+                                className="w-[min(21rem,calc(100vw-2rem))] max-h-[min(78dvh,640px)] overflow-y-auto rounded-[20px] p-3"
                             >
-                                <DropdownMenuRadioGroup
-                                    value={theme}
-                                    onValueChange={(value) => {
-                                        if (
-                                            value === "light" ||
-                                            value === "dark" ||
-                                            value === "system"
-                                        ) {
-                                            setTheme(value)
-                                        }
-                                    }}
-                                >
-                                    <DropdownMenuLabel className="text-[11px] text-muted-foreground">
-                                        明暗
-                                    </DropdownMenuLabel>
-                                    <div className="flex flex-col">
-                                        <DropdownMenuRadioItem
-                                            value="system"
-                                            className="cursor-pointer"
-                                        >
-                                            <Monitor className="mr-1.5 size-3.5" />
-                                            系统
-                                        </DropdownMenuRadioItem>
-                                        <DropdownMenuRadioItem
-                                            value="light"
-                                            className="cursor-pointer"
-                                        >
-                                            <SunMedium className="mr-1.5 size-3.5" />
-                                            浅色
-                                        </DropdownMenuRadioItem>
-                                        <DropdownMenuRadioItem
-                                            value="dark"
-                                            className="cursor-pointer"
-                                        >
-                                            <MoonStar className="mr-1.5 size-3.5" />
-                                            深色
-                                        </DropdownMenuRadioItem>
+                                <div className="space-y-3.5">
+                                    <div className="flex items-center justify-between px-0.5">
+                                        <p className="text-[13px] font-semibold tracking-[-0.01em]">
+                                            调色板
+                                        </p>
+                                        <span className="text-[10px] text-muted-foreground">
+                                            即时生效
+                                        </span>
                                     </div>
-                                </DropdownMenuRadioGroup>
 
-                                <DropdownMenuSeparator />
+                                    <section className="space-y-2">
+                                        <p className="px-0.5 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                                            明暗
+                                        </p>
+                                        <div
+                                            role="group"
+                                            aria-label="明暗模式"
+                                            className="grid grid-cols-3 gap-1.5"
+                                        >
+                                            {THEME_OPTIONS.map(
+                                                ({ id, label, Icon }) => {
+                                                    const active = theme === id
+                                                    return (
+                                                        <button
+                                                            key={id}
+                                                            type="button"
+                                                            aria-pressed={active}
+                                                            onClick={() =>
+                                                                setTheme(id)
+                                                            }
+                                                            className={cn(
+                                                                "flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-xl px-2 text-[12px] font-medium transition-[background-color,color,transform] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring",
+                                                                active
+                                                                    ? "bg-foreground text-background shadow-sm"
+                                                                    : "bg-[var(--surface-fill)] text-muted-foreground hover:bg-[var(--surface-fill-hover)] hover:text-foreground",
+                                                            )}
+                                                        >
+                                                            <Icon className="size-3.5 shrink-0" />
+                                                            <span className="truncate">
+                                                                {label}
+                                                            </span>
+                                                        </button>
+                                                    )
+                                                },
+                                            )}
+                                        </div>
+                                    </section>
 
-                                <DropdownMenuGroup>
-                                    <DropdownMenuLabel className="text-[11px] text-muted-foreground">
-                                        色调
-                                    </DropdownMenuLabel>
-                                    <div
-                                        className="apple-segmented mx-1 mb-2 flex"
-                                        role="group"
-                                        aria-label="调色范围"
-                                    >
-                                        <button
-                                            type="button"
-                                            aria-pressed={
-                                                appearance.tintScope === "accent"
-                                            }
-                                            onClick={() => setTintScope("accent")}
-                                            className="apple-segmented-item min-w-0 flex-1 cursor-pointer px-2.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:text-foreground"
-                                        >
-                                            强调色
-                                        </button>
-                                        <button
-                                            type="button"
-                                            aria-pressed={
-                                                appearance.tintScope === "global"
-                                            }
-                                            onClick={() => setTintScope("global")}
-                                            className="apple-segmented-item min-w-0 flex-1 cursor-pointer px-2.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:text-foreground"
-                                        >
-                                            全局色调
-                                        </button>
-                                    </div>
-                                    <div className="flex flex-wrap gap-3">
-                                        {ACCENT_OPTIONS.map((option) => {
-                                            const active =
-                                                appearance.accent === option.id
-                                            return (
+                                    <div className="h-px bg-[var(--border)]" />
+
+                                    <section className="space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2 px-0.5">
+                                            <p className="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                                                色调
+                                            </p>
+                                            <div
+                                                role="group"
+                                                aria-label="调色范围"
+                                                className="apple-segmented flex"
+                                            >
                                                 <button
-                                                    key={option.id}
                                                     type="button"
-                                                    aria-label={option.label}
-                                                    onClick={() =>
-                                                        setAccent(option.id)
+                                                    aria-pressed={
+                                                        appearance.tintScope ===
+                                                        "accent"
                                                     }
+                                                    onClick={() =>
+                                                        setTintScope("accent")
+                                                    }
+                                                    className="apple-segmented-item min-w-0 cursor-pointer px-2.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                                                >
+                                                    强调色
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    aria-pressed={
+                                                        appearance.tintScope ===
+                                                        "global"
+                                                    }
+                                                    onClick={() =>
+                                                        setTintScope("global")
+                                                    }
+                                                    className="apple-segmented-item min-w-0 cursor-pointer px-2.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                                                >
+                                                    全局色调
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div
+                                            role="group"
+                                            aria-label="强调色"
+                                            className="grid grid-cols-6 gap-1.5"
+                                        >
+                                            {ACCENT_OPTIONS.map((option) => {
+                                                const active =
+                                                    appearance.accent ===
+                                                    option.id
+                                                return (
+                                                    <button
+                                                        key={option.id}
+                                                        type="button"
+                                                        aria-label={
+                                                            option.label
+                                                        }
+                                                        title={option.label}
+                                                        aria-pressed={active}
+                                                        onClick={() =>
+                                                            setAccent(option.id)
+                                                        }
+                                                        className={cn(
+                                                            "flex h-9 cursor-pointer items-center justify-center rounded-xl transition-[background-color,transform] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-ring",
+                                                            active
+                                                                ? "bg-[var(--surface-fill-hover)]"
+                                                                : "hover:bg-[var(--surface-fill)]",
+                                                        )}
+                                                    >
+                                                        <span
+                                                            aria-hidden="true"
+                                                            className={cn(
+                                                                "size-7 rounded-full transition-[box-shadow]",
+                                                                active
+                                                                    ? "ring-2 ring-foreground/80 ring-offset-2 ring-offset-[var(--popover)]"
+                                                                    : "ring-1 ring-foreground/10",
+                                                            )}
+                                                            style={{
+                                                                background:
+                                                                    accentSwatch(
+                                                                        option.hue,
+                                                                        option.id ===
+                                                                            "neutral",
+                                                                    ),
+                                                            }}
+                                                        />
+                                                    </button>
+                                                )
+                                            })}
+                                            <button
+                                                type="button"
+                                                aria-label="自定义色相"
+                                                title="自定义色相"
+                                                aria-pressed={customActive}
+                                                onClick={() =>
+                                                    setCustomHue(customHue)
+                                                }
+                                                className={cn(
+                                                    "flex h-9 cursor-pointer items-center justify-center rounded-xl transition-[background-color,transform] active:scale-[0.94] focus-visible:outline-2 focus-visible:outline-ring",
+                                                    customActive
+                                                        ? "bg-[var(--surface-fill-hover)]"
+                                                        : "hover:bg-[var(--surface-fill)]",
+                                                )}
+                                            >
+                                                <span
+                                                    aria-hidden="true"
                                                     className={cn(
-                                                        "size-8 cursor-pointer rounded-full transition-transform",
-                                                        "ring-offset-2 ring-offset-popover active:scale-95",
-                                                        active
-                                                            ? "ring-2 ring-foreground/80"
+                                                        "size-7 overflow-hidden rounded-full",
+                                                        customActive
+                                                            ? "ring-2 ring-foreground/80 ring-offset-2 ring-offset-[var(--popover)]"
                                                             : "ring-1 ring-foreground/10",
                                                     )}
                                                     style={{
-                                                        background: accentSwatch(
-                                                            option.hue,
-                                                            option.id === "neutral",
-                                                        ),
+                                                        background: `conic-gradient(
+                                                            oklch(0.7 0.16 0),
+                                                            oklch(0.7 0.16 60),
+                                                            oklch(0.7 0.16 120),
+                                                            oklch(0.7 0.16 180),
+                                                            oklch(0.7 0.16 240),
+                                                            oklch(0.7 0.16 300),
+                                                            oklch(0.7 0.16 360)
+                                                        )`,
                                                     }}
                                                 />
-                                            )
-                                        })}
-                                        <button
-                                            type="button"
-                                            aria-label="自定义色相"
-                                            onClick={() => setCustomHue(customHue)}
-                                            className={cn(
-                                                "size-8 cursor-pointer overflow-hidden rounded-full transition-transform",
-                                                "ring-offset-2 ring-offset-popover active:scale-95",
-                                                customActive
-                                                    ? "ring-2 ring-foreground/80"
-                                                    : "ring-1 ring-foreground/10",
-                                            )}
-                                            style={{
-                                                background: `conic-gradient(
-                                                    oklch(0.7 0.16 0),
-                                                    oklch(0.7 0.16 60),
-                                                    oklch(0.7 0.16 120),
-                                                    oklch(0.7 0.16 180),
-                                                    oklch(0.7 0.16 240),
-                                                    oklch(0.7 0.16 300),
-                                                    oklch(0.7 0.16 360)
-                                                )`,
-                                            }}
-                                        />
-                                    </div>
-                                    <div className="space-y-1.5 px-1 pt-2 pb-1.5">
-                                        <span className="flex items-center justify-between text-[11px] text-muted-foreground">
-                                            自定义色相
-                                            <span className="tabular-nums">
-                                                {customHue}°
-                                            </span>
-                                        </span>
-                                        <input
-                                            type="range"
-                                            min={0}
-                                            max={359}
-                                            step={1}
-                                            value={customHue}
-                                            onChange={(event) =>
-                                                setCustomHue(
-                                                    Number(
-                                                        event.currentTarget
-                                                            .value,
-                                                    ),
-                                                )
-                                            }
-                                            className="progress-range w-full"
-                                            aria-label="自定义色相"
-                                            style={
-                                                {
-                                                    "--progress": `${(customHue / 359) * 100}%`,
-                                                } as CSSProperties
-                                            }
-                                        />
-                                        <div
-                                            className="h-1.5 w-full rounded-full"
-                                            style={{
-                                                background: `linear-gradient(
-                                                    to right,
-                                                    oklch(0.7 0.16 0),
-                                                    oklch(0.7 0.16 60),
-                                                    oklch(0.7 0.16 120),
-                                                    oklch(0.7 0.16 180),
-                                                    oklch(0.7 0.16 240),
-                                                    oklch(0.7 0.16 300),
-                                                    oklch(0.7 0.16 360)
-                                                ))`,
-                                            }}
-                                        />
-                                    </div>
-                                </DropdownMenuGroup>
+                                            </button>
+                                        </div>
 
-                                <DropdownMenuSeparator />
+                                        {customActive ? (
+                                            <div className="space-y-2 rounded-xl bg-[var(--surface-fill)] px-2.5 py-2">
+                                                <span className="flex items-center justify-between text-[11px] text-muted-foreground">
+                                                    自定义色相
+                                                    <span className="tabular-nums">
+                                                        {customHue}°
+                                                    </span>
+                                                </span>
+                                                <input
+                                                    type="range"
+                                                    min={0}
+                                                    max={359}
+                                                    step={1}
+                                                    value={customHue}
+                                                    onChange={(event) =>
+                                                        setCustomHue(
+                                                            Number(
+                                                                event
+                                                                    .currentTarget
+                                                                    .value,
+                                                            ),
+                                                        )
+                                                    }
+                                                    className="progress-range w-full"
+                                                    aria-label="自定义色相"
+                                                    style={
+                                                        {
+                                                            "--progress": `${(customHue / 359) * 100}%`,
+                                                        } as CSSProperties
+                                                    }
+                                                />
+                                                <div
+                                                    className="h-1.5 w-full rounded-full"
+                                                    style={{
+                                                        background: `linear-gradient(
+                                                            to right,
+                                                            oklch(0.7 0.16 0),
+                                                            oklch(0.7 0.16 60),
+                                                            oklch(0.7 0.16 120),
+                                                            oklch(0.7 0.16 180),
+                                                            oklch(0.7 0.16 240),
+                                                            oklch(0.7 0.16 300),
+                                                            oklch(0.7 0.16 360)
+                                                        )`,
+                                                    }}
+                                                />
+                                            </div>
+                                        ) : null}
+                                    </section>
 
-                                <DropdownMenuGroup>
-                                    <DropdownMenuLabel className="text-[11px] text-muted-foreground">
-                                        毛玻璃
-                                    </DropdownMenuLabel>
-                                    <div className="space-y-3 px-1 py-1.5">
+                                    <div className="h-px bg-[var(--border)]" />
+
+                                    <section className="space-y-3 rounded-xl bg-[var(--surface-fill)] px-2.5 py-2.5">
+                                        <p className="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                                            毛玻璃
+                                        </p>
                                         <label className="block space-y-1.5">
                                             <span className="flex items-center justify-between text-[11px] text-muted-foreground">
                                                 透明度
                                                 <span className="tabular-nums">
                                                     {Math.round(
-                                                        appearance.glassOpacity * 100,
+                                                        appearance.glassOpacity *
+                                                            100,
                                                     )}
                                                     %
                                                 </span>
@@ -454,7 +503,9 @@ function MobileNavBar({
                                                 min={0.35}
                                                 max={0.9}
                                                 step={0.01}
-                                                value={appearance.glassOpacity}
+                                                value={
+                                                    appearance.glassOpacity
+                                                }
                                                 onChange={(event) =>
                                                     setGlassOpacity(
                                                         Number(
@@ -505,19 +556,16 @@ function MobileNavBar({
                                                 }
                                             />
                                         </label>
-                                    </div>
-                                </DropdownMenuGroup>
+                                    </section>
 
-                                <DropdownMenuSeparator />
-
-                                <DropdownMenuGroup>
-                                    <DropdownMenuLabel className="text-[11px] text-muted-foreground">
-                                        内容宽度
-                                    </DropdownMenuLabel>
-                                    <div className="px-1 pb-1.5">
+                                    {/* 小分辨率下不展示内容宽度，避免移动端调色板过长 */}
+                                    <div className="hidden border-t border-[var(--border)] pt-3 md:block">
+                                        <p className="mb-2 px-0.5 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+                                            内容宽度
+                                        </p>
                                         <ContentWidthControl compact />
                                     </div>
-                                </DropdownMenuGroup>
+                                </div>
                             </DropdownMenuContent>
                         </DropdownMenu>
 
@@ -634,16 +682,19 @@ function MobileNavBar({
                                 }}
                             >
                                 <div className="flex min-w-0 items-center gap-2.5">
-                                    <ModeIcon
-                                        mode={mode}
-                                        className="size-9 rounded-[11px] shadow-sm"
+                                    <img
+                                        src="/icon.svg"
+                                        alt=""
+                                        aria-hidden="true"
+                                        draggable={false}
+                                        className="size-9 shrink-0 rounded-[10px] shadow-sm"
                                     />
                                     <div className="min-w-0">
                                         <p className="truncate text-[15px] font-semibold tracking-[-0.02em]">
                                             MusicStorm
                                         </p>
-                                        <p className="truncate text-[11px] text-muted-foreground">
-                                            {MODE_TITLES[mode]}模式
+                                        <p className="truncate text-[10px] tracking-[0.01em] text-muted-foreground">
+                                            Powered by YuiNijika
                                         </p>
                                     </div>
                                 </div>

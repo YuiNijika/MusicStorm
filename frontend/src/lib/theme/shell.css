@@ -702,30 +702,28 @@ html[data-theme-style="material"] {
     border-radius: 10px;
 }
 
-/* ---------- 移动端：整窗满铺，不做浮动分卡 ---------- */
+/* ---------- Android 原生移动壳：整窗满铺，不做浮动分卡 ----------
+   Windows/桌面无论窗口拖多窄都保留标题栏、窗口按钮与侧栏，不按分辨率切移动壳 */
 
-@media (max-width: 767px) {
-    .app-body {
-        gap: 0;
-        padding: 0;
-    }
+html[data-platform="android"] .app-body {
+    gap: 0;
+    padding: 0;
+}
 
-    /* 移动端不渲染侧栏：.app-rail 的 display 由外壳层接管，必须显式关掉 */
-    .app-rail {
-        display: none;
-    }
+html[data-platform="android"] .app-rail {
+    display: none;
+}
 
-    .app-stage {
-        border-radius: 0;
-    }
+html[data-platform="android"] .app-stage {
+    border-radius: 0;
+}
 
-    .app-stage-inner {
-        padding: 16px 16px 32px;
-    }
+html[data-platform="android"] .app-titlebar-slot {
+    display: none;
+}
 
-    .app-titlebar-slot {
-        flex-basis: 0;
-    }
+html[data-platform="android"] .app-stage-inner {
+    padding: 16px 16px 32px;
 }
 
 /* ---------- 减少透明度 / 低性能模式：底色改实心 ---------- */
@@ -872,19 +870,6 @@ html[data-content-width="custom"] .app-stage-inner {
     }
 }
 
-@media (max-width: 767px) {
-    html[data-content-width] .app-stage-inner {
-        width: 100%;
-        max-width: none;
-        min-width: 0;
-        padding: 16px 16px 32px;
-    }
-
-    html[data-content-width="full"] .app-stage-inner {
-        padding: 20px;
-    }
-}
-
 /* ---------- 资料库/通用 section 头部不同分辨率适配 ---------- */
 
 .section-heading {
@@ -915,71 +900,69 @@ html[data-content-width="custom"] .app-stage-inner {
 
 /* ---------- 移动端统一边距与滚动容器 ---------- */
 
-@media (max-width: 767px) {
-    /* 所有内容宽度模式在移动端统一 16px 边距，并兼容刘海/挖孔安全区；
-       避免 full/custom 的 20px 与 nav/player 的 8px/12px 各说各话 */
-    .app-stage-inner,
-    html[data-content-width] .app-stage-inner,
-    html[data-content-width="full"] .app-stage-inner,
-    html[data-content-width="half"] .app-stage-inner,
-    html[data-content-width="narrow"] .app-stage-inner,
-    html[data-content-width="custom"] .app-stage-inner {
-        width: 100%;
-        max-width: none;
-        min-width: 0;
-        margin-right: 0;
-        margin-left: 0;
-        padding-top: 16px;
-        padding-bottom: 24px;
-        padding-right: max(16px, env(safe-area-inset-right));
-        padding-left: max(16px, env(safe-area-inset-left));
-    }
+/* ---------- Android 移动壳：安全区边距、滚动条与触屏 hover ---------- */
 
-    /* 手机原生容器可滚动，不保留桌面 15px 滚动条槽，否则右侧视觉边距比左侧多一条 */
-    .page-content-host {
-        scrollbar-width: none;
-        -ms-overflow-style: none;
-    }
+html[data-platform="android"] .app-stage-inner,
+html[data-platform="android"][data-content-width] .app-stage-inner,
+html[data-platform="android"][data-content-width="full"] .app-stage-inner,
+html[data-platform="android"][data-content-width="half"] .app-stage-inner,
+html[data-platform="android"][data-content-width="narrow"] .app-stage-inner,
+html[data-platform="android"][data-content-width="custom"] .app-stage-inner {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    margin-right: 0;
+    margin-left: 0;
+    padding-top: 16px;
+    padding-bottom: 24px;
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-left: max(16px, env(safe-area-inset-left));
+}
 
-    .page-content-host::-webkit-scrollbar {
-        display: none;
-        width: 0;
-        height: 0;
-    }
+/* Android 主内容滚动容器隐藏桌面 15px 滚动条槽，避免右侧视觉边距多一条 */
+html[data-platform="android"] .page-content-host {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
 
-    .app-stage .mobile-nav-bar > div:first-child {
-        padding-right: max(16px, env(safe-area-inset-right));
-        padding-left: max(16px, env(safe-area-inset-left));
-    }
+html[data-platform="android"] .page-content-host::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+}
 
-    .section-heading {
-        padding-right: 0;
-        padding-left: 0;
-    }
+html[data-platform="android"] .app-stage .mobile-nav-bar > div:first-child {
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-left: max(16px, env(safe-area-inset-left));
+}
 
-    /* 触屏设备上 :hover 会粘在上次点击的卡片上，导致封面持续上浮并露出播放键；
-       移动端只保留按压反馈，播放键仅对正在播放项常显 */
-    .media-card:hover:not(:active) {
-        transform: none;
-    }
+html[data-platform="android"] .section-heading {
+    padding-right: 0;
+    padding-left: 0;
+}
 
-    .media-card:hover .media-card-art {
-        transform: none;
-    }
+/* 触屏设备上 :hover 会粘在上次点击的卡片上，导致封面持续上浮并露出播放键；
+   Android 只保留按压反馈，播放键仅对正在播放项常显 */
+html[data-platform="android"] .media-card:hover:not(:active) {
+    transform: none;
+}
 
-    .media-card:hover .media-card-play {
-        opacity: 0;
-        transform: translateY(0.25rem);
-    }
+html[data-platform="android"] .media-card:hover .media-card-art {
+    transform: none;
+}
 
-    .media-card[data-active="true"] .media-card-play {
-        opacity: 1;
-        transform: none;
-    }
+html[data-platform="android"] .media-card:hover .media-card-play {
+    opacity: 0;
+    transform: translateY(0.25rem);
+}
 
-    .media-card:active {
-        transform: scale(0.98);
-    }
+html[data-platform="android"] .media-card[data-active="true"] .media-card-play {
+    opacity: 1;
+    transform: none;
+}
+
+html[data-platform="android"] .media-card:active {
+    transform: scale(0.98);
 }
 
 /* 移动端左侧导航抽屉 */
