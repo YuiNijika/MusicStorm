@@ -592,12 +592,6 @@ html[data-theme-style="material"] {
     color: var(--muted-foreground);
 }
 
-.app-rail--compact .app-rail-account {
-    width: 40px;
-    justify-content: center;
-    padding: 6px 0;
-}
-
 /* 模式切换：分段控件，选中项用面板底色浮起（此前两个按钮没有任何选中态） */
 .app-mode-switch {
     display: grid;
@@ -978,5 +972,5 @@ html[data-platform="android"] .media-card:active {
 }
 
 .first-mode-dialog {
-    max-width: min(512px, calc(100vw - 2rem)) !important;
+    max-width: min(560px, calc(100vw - 1.5rem)) !important;
 }

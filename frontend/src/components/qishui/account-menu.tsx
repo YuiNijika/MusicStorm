@@ -1,5 +1,10 @@
-import { LogIn, LogOut, User } from "lucide-react"
+import { LogIn, LogOut } from "lucide-react"
 
+import {
+    ACCOUNT_TRIGGER_COMPACT_CLASS,
+    ACCOUNT_TRIGGER_PROFILE_CLASS,
+    AccountTriggerFallback,
+} from "@/components/layout/account-trigger"
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -14,45 +19,19 @@ import { cn } from "@/lib/utils"
 
 type QishuiAccountMenuProps = {
     variant?: "compact" | "profile"
+    side?: "top" | "bottom"
+    align?: "start" | "end"
     className?: string
-}
-
-function QishuiAvatar({
-    profile,
-    className,
-}: {
-    profile: { nickname: string; avatar_url: string } | null
-    className?: string
-}) {
-    if (profile?.avatar_url) {
-        return (
-            <img
-                src={profile.avatar_url}
-                alt=""
-                referrerPolicy="no-referrer"
-                loading="lazy"
-                decoding="async"
-                className={cn("rounded-full object-cover", className)}
-            />
-        )
-    }
-    return (
-        <span
-            className={cn(
-                "flex items-center justify-center rounded-full bg-teal-500/15 text-[11px] font-medium text-teal-700 dark:text-teal-300",
-                className,
-            )}
-        >
-            {profile?.nickname ? profile.nickname.slice(0, 1) : <User className="size-3.5 opacity-70" />}
-        </span>
-    )
 }
 
 function QishuiAccountMenu({
     variant = "compact",
+    side = "top",
+    align = "start",
     className,
 }: QishuiAccountMenuProps) {
     const { profile, loggedIn, loginOpen, openLogin, logout } = useQishuiSession()
+    const initial = profile?.nickname?.slice(0, 1)
 
     return (
         <DropdownMenu>
@@ -64,13 +43,32 @@ function QishuiAccountMenu({
                         : "登录汽水音乐"
                 }
                 className={cn(
-                    variant === "compact" ? "app-rail-account" : "app-rail-account",
+                    variant === "compact"
+                        ? ACCOUNT_TRIGGER_COMPACT_CLASS
+                        : ACCOUNT_TRIGGER_PROFILE_CLASS,
                     className,
                 )}
             >
                 {variant === "profile" ? (
                     <>
-                        <QishuiAvatar profile={profile} className="app-rail-avatar" />
+                        {loggedIn && profile?.avatar_url ? (
+                            <img
+                                src={profile.avatar_url}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                loading="lazy"
+                                decoding="async"
+                                className="app-rail-avatar"
+                            />
+                        ) : (
+                            <AccountTriggerFallback pixels={24}>
+                                {loggedIn && initial ? (
+                                    <span className="text-[11px] font-medium">
+                                        {initial}
+                                    </span>
+                                ) : undefined}
+                            </AccountTriggerFallback>
+                        )}
                         <span className="app-rail-copy">
                             <span className="app-rail-copy-title">
                                 {loggedIn ? profile?.nickname ?? "已登录" : "未登录"}
@@ -80,17 +78,32 @@ function QishuiAccountMenu({
                                     ? profile?.is_vip
                                         ? `汽水音乐 · VIP${profile.vip_stage ? ` · ${profile.vip_stage}` : ""}`
                                         : "汽水音乐账号"
-                                    : "登录汽水音乐"}
+                                    : "登录 / 注册"}
                             </span>
                         </span>
                     </>
+                ) : loggedIn && profile?.avatar_url ? (
+                    <img
+                        src={profile.avatar_url}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
+                        className="size-6 rounded-full object-cover"
+                    />
                 ) : (
-                    <QishuiAvatar profile={profile} className="app-rail-avatar" />
+                    <AccountTriggerFallback pixels={24}>
+                        {loggedIn && initial ? (
+                            <span className="text-[11px] font-medium">
+                                {initial}
+                            </span>
+                        ) : undefined}
+                    </AccountTriggerFallback>
                 )}
             </DropdownMenuTrigger>
             <DropdownMenuContent
-                align={variant === "compact" ? "end" : "start"}
-                side={variant === "compact" ? "top" : "right"}
+                align={align}
+                side={side}
                 className="min-w-[180px]"
             >
                 {loggedIn ? (

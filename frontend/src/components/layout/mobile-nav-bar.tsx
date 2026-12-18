@@ -16,7 +16,6 @@ import {
     Search,
     Settings2,
     SunMedium,
-    User,
     UserPlus,
     X,
     type LucideIcon,
@@ -33,6 +32,11 @@ import { useFrontendMode } from "@/components/app/frontend-mode-provider"
 import { useTheme } from "@/components/app/theme-provider"
 import { AccountMenu as BilibiliAccountMenu } from "@/components/bilibili/account-menu"
 import { ModeSwitch } from "@/components/layout/mode-switch"
+import {
+    ACCOUNT_TRIGGER_COMPACT_CLASS,
+    AccountTriggerFallback,
+    AccountTriggerSkeleton,
+} from "@/components/layout/account-trigger"
 import { QishuiAccountMenu } from "@/components/qishui/account-menu"
 import {
     DropdownMenu,
@@ -104,29 +108,6 @@ type MobileNavBarProps = {
     showActive?: boolean
 }
 
-function pageTitle(
-    route: AppRoute,
-    visibleModules: NavItem[],
-): string {
-    // 首页/模式根页统一展示全局品牌，不再暴露当前音乐来源模式
-    if (route === "home" || route === "qishui" || route === "bilibili") {
-        return "MusicStorm"
-    }
-    if (route === "settings" || route === "feedback") {
-        return "设置"
-    }
-    if (route === "discover") {
-        return "发现"
-    }
-    if (route === "radios") {
-        return "播客"
-    }
-    return (
-        visibleModules.find((module) => module.id === route)?.label ??
-        "MusicStorm"
-    )
-}
-
 function MobileNavBar({
     activeRoute,
     onNavigate,
@@ -158,7 +139,6 @@ function MobileNavBar({
 
     const customActive = appearance.accent === "custom"
     const customHue = resolveAccentHue(appearance)
-    const title = pageTitle(activeRoute, visibleModules)
 
     const navItem = (module: NavItem, icon: LucideIcon) => {
         const Icon = icon
@@ -209,7 +189,7 @@ function MobileNavBar({
                         : undefined
                 }
             >
-                <div className="flex items-center gap-1 px-4 py-2">
+                <div className="flex items-center justify-between gap-1 px-4 py-2">
                     <button
                         type="button"
                         aria-label="打开导航菜单"
@@ -220,10 +200,7 @@ function MobileNavBar({
                     >
                         <Menu className="size-5" strokeWidth={2.1} />
                     </button>
-                    <h1 className="min-w-0 flex-1 truncate px-1 text-center text-[16px] font-semibold tracking-[-0.02em] text-foreground">
-                        {title}
-                    </h1>
-                    <div className="flex shrink-0 items-center">
+                    <div className="flex min-w-0 shrink-0 items-center">
                         <button
                             type="button"
                             aria-label="全局搜索"
@@ -571,20 +548,19 @@ function MobileNavBar({
 
                         <ModeSwitch variant="icon" onNavigate={onNavigate} />
 
-                        {/* 账号入口 */}
+                        {/* 账号入口：各模式共用同一套 40px 圆形按钮 */}
                         {mode === "netease" ? (
                             <DropdownMenu>
                                 <DropdownMenuTrigger
                                     aria-label="账号菜单"
                                     title="账号"
                                     className={cn(
-                                        "ml-0.5 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full",
-                                        "transition-[color,background-color,transform] active:scale-[0.95] active:duration-[var(--duration-press)]",
-                                        "hover:bg-[var(--surface-fill)] focus-visible:outline-2 focus-visible:outline-ring",
+                                        ACCOUNT_TRIGGER_COMPACT_CLASS,
+                                        "ml-0.5",
                                     )}
                                 >
                                     {!ready ? (
-                                        <div className="size-6 animate-pulse rounded-full bg-[var(--surface-fill)]" />
+                                        <AccountTriggerSkeleton pixels={24} />
                                     ) : loggedIn && profile?.avatarUrl ? (
                                         <img
                                             src={profile.avatarUrl}
@@ -596,8 +572,14 @@ function MobileNavBar({
                                             decoding="async"
                                             className="size-6 rounded-full object-cover"
                                         />
+                                    ) : loggedIn && profile ? (
+                                        <AccountTriggerFallback pixels={24}>
+                                            <span className="text-[11px] font-medium">
+                                                {profile.nickname.slice(0, 1)}
+                                            </span>
+                                        </AccountTriggerFallback>
                                     ) : (
-                                        <User className="size-5 opacity-60" />
+                                        <AccountTriggerFallback pixels={24} />
                                     )}
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent
@@ -651,13 +633,14 @@ function MobileNavBar({
                                 variant="compact"
                                 side="bottom"
                                 align="end"
-                                avatarPixels={24}
-                                className="ml-0.5 size-10"
+                                className="ml-0.5"
                             />
                         ) : mode === "qishui" ? (
                             <QishuiAccountMenu
                                 variant="compact"
-                                className="ml-0.5 size-10"
+                                side="bottom"
+                                align="end"
+                                className="ml-0.5"
                             />
                         ) : null}
                     </div>

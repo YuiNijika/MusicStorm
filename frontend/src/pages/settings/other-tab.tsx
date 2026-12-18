@@ -48,7 +48,7 @@ import { reextractLocalCovers } from "@/lib/local/import-folder"
 import { pruneRemoteCoverIndex } from "@/lib/music/remote-cover-cache"
 import { getStoragePaths } from "@/lib/storage/paths"
 import { notifyError, notifySuccess } from "@/lib/notify"
-import { isMacOS, isNativeMacOS } from "@/lib/platform"
+import { isAndroid, isMacOS, isNativeMacOS } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import {
     ActionButton,
@@ -474,8 +474,12 @@ function OtherTab() {
                         description="调试界面布局与网络请求"
                     >
                         <SwitchRow
-                            title="启用 DevTools"
-                            description="随 release 附带，开启后立即打开面板，可按 F12 开合"
+                            title={isAndroid() ? "启用 WebDevTools" : "启用 DevTools"}
+                            description={
+                                isAndroid()
+                                    ? "开启后在应用内打开控制台面板，可查看日志并执行 JavaScript"
+                                    : "随 release 附带，开启后立即打开面板，可按 F12 开合"
+                            }
                             checked={devtoolsEnabled}
                             onCheckedChange={(checked) => {
                                 applyDevtoolsEnabled(checked)

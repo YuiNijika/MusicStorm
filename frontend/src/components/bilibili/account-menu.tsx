@@ -4,6 +4,12 @@ import { useEffect, useState } from "react"
 import { AccountAvatar } from "@/components/bilibili/account-avatar"
 import { AuthDialog } from "@/components/bilibili/auth-dialog"
 import {
+    ACCOUNT_TRIGGER_COMPACT_CLASS,
+    ACCOUNT_TRIGGER_PROFILE_CLASS,
+    AccountTriggerFallback,
+    AccountTriggerSkeleton,
+} from "@/components/layout/account-trigger"
+import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
@@ -30,7 +36,7 @@ function AccountMenu({
     variant,
     side = "top",
     align = "start",
-    avatarPixels = variant === "compact" ? 24 : 32,
+    avatarPixels = 24,
     className,
 }: AccountMenuProps) {
     const [ready, setReady] = useState(false)
@@ -71,21 +77,10 @@ function AccountMenu({
             <DropdownMenuTrigger
                 aria-label={account ? "B站账号菜单" : "登录B站账号"}
                 title={account ? "B站账号" : "登录B站账号"}
-                className={cn(
-                    "flex cursor-pointer items-center justify-center rounded-full",
-                    "transition-[background-color,transform] hover:bg-[var(--surface-fill-hover)] active:scale-[0.95] active:duration-[var(--duration-press)]",
-                    "focus-visible:outline-2 focus-visible:outline-ring",
-                    className,
-                )}
+                className={cn(ACCOUNT_TRIGGER_COMPACT_CLASS, className)}
             >
                 {!ready ? (
-                    <span
-                        className="animate-pulse rounded-full bg-[var(--surface-fill)]"
-                        style={{
-                            width: avatarPixels,
-                            height: avatarPixels,
-                        }}
-                    />
+                    <AccountTriggerSkeleton pixels={avatarPixels} />
                 ) : account ? (
                     <AccountAvatar
                         src={account.avatarUrl}
@@ -93,18 +88,7 @@ function AccountMenu({
                         pixels={avatarPixels}
                     />
                 ) : (
-                    <span
-                        className="flex items-center justify-center rounded-full bg-[var(--surface-fill)] text-muted-foreground"
-                        style={{
-                            width: avatarPixels,
-                            height: avatarPixels,
-                        }}
-                    >
-                        <LogIn
-                            aria-hidden="true"
-                            className="size-3.5"
-                        />
-                    </span>
+                    <AccountTriggerFallback pixels={avatarPixels} />
                 )}
             </DropdownMenuTrigger>
         ) : (
@@ -112,53 +96,45 @@ function AccountMenu({
                 aria-label={account ? "B站账号菜单" : "登录B站账号"}
                 title={account ? "B站账号" : "登录B站账号"}
                 className={cn(
-                    "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 text-left",
-                    "transition-colors hover:bg-[var(--surface-fill)] focus-visible:outline-2 focus-visible:outline-ring",
+                    ACCOUNT_TRIGGER_PROFILE_CLASS,
                     className,
                 )}
             >
                 {!ready ? (
                     <>
-                        <span
-                            className="animate-pulse rounded-full bg-[var(--surface-fill)]"
-                            style={{
-                                width: avatarPixels,
-                                height: avatarPixels,
-                            }}
-                        />
+                        <AccountTriggerSkeleton pixels={24} />
                         <span className="flex min-w-0 flex-1 flex-col gap-1.5">
                             <span className="h-3 w-20 animate-pulse rounded bg-[var(--surface-fill)]" />
                             <span className="h-2.5 w-28 animate-pulse rounded bg-[var(--surface-fill)]" />
                         </span>
                     </>
                 ) : account ? (
-                    <AccountAvatar
-                        src={account.avatarUrl}
-                        name={account.name}
-                        pixels={avatarPixels}
-                    />
-                ) : (
-                    <span
-                        className="flex items-center justify-center rounded-full bg-[var(--surface-fill)] text-muted-foreground"
-                        style={{
-                            width: avatarPixels,
-                            height: avatarPixels,
-                        }}
-                    >
-                        <LogIn
-                            aria-hidden="true"
-                            className="size-4"
+                    <>
+                        <AccountAvatar
+                            src={account.avatarUrl}
+                            name={account.name}
+                            pixels={24}
                         />
-                    </span>
+                        <span className="app-rail-copy">
+                            <span className="app-rail-copy-title">
+                                {account.name}
+                            </span>
+                            <span className="app-rail-copy-desc">
+                                UID {account.mid}
+                            </span>
+                        </span>
+                    </>
+                ) : (
+                    <>
+                        <AccountTriggerFallback pixels={24} />
+                        <span className="app-rail-copy">
+                            <span className="app-rail-copy-title">未登录</span>
+                            <span className="app-rail-copy-desc">
+                                登录 / 注册
+                            </span>
+                        </span>
+                    </>
                 )}
-                <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium">
-                        {account?.name ?? "登录B站账号"}
-                    </span>
-                    <span className="block truncate text-[11px] text-muted-foreground">
-                        {account ? `UID ${account.mid}` : "登录后查看收藏夹"}
-                    </span>
-                </span>
             </DropdownMenuTrigger>
         )
 

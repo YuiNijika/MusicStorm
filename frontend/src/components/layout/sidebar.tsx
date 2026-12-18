@@ -24,6 +24,11 @@ import { lazy, Suspense, useEffect, useState, type ReactNode } from "react"
 
 import { AccountMenu as BilibiliAccountMenu } from "@/components/bilibili/account-menu"
 import { QishuiAccountMenu } from "@/components/qishui/account-menu"
+import {
+    ACCOUNT_TRIGGER_COMPACT_CLASS,
+    AccountTriggerFallback,
+    AccountTriggerSkeleton,
+} from "@/components/layout/account-trigger"
 import { useTheme } from "@/components/app/theme-provider"
 import { useFrontendMode } from "@/components/app/frontend-mode-provider"
 import { bilibiliImageReferrerPolicy } from "@/lib/bilibili/image"
@@ -209,10 +214,10 @@ function CompactSidebar({
                     <DropdownMenu>
                         <DropdownMenuTrigger
                             aria-label={loggedIn ? "账号" : "登录"}
-                            className="app-rail-account"
+                            className={ACCOUNT_TRIGGER_COMPACT_CLASS}
                         >
                             {!ready ? (
-                                <div className="app-rail-avatar-fallback animate-pulse" />
+                                <AccountTriggerSkeleton pixels={24} />
                             ) : loggedIn && profile?.avatarUrl ? (
                                 <img
                                     src={profile.avatarUrl}
@@ -220,18 +225,16 @@ function CompactSidebar({
                                     referrerPolicy={bilibiliImageReferrerPolicy(profile.avatarUrl)}
                                     loading="lazy"
                                     decoding="async"
-                                    className="app-rail-avatar"
+                                    className="size-6 rounded-full object-cover"
                                 />
+                            ) : loggedIn && profile ? (
+                                <AccountTriggerFallback pixels={24}>
+                                    <span className="text-[11px] font-medium">
+                                        {profile.nickname.slice(0, 1)}
+                                    </span>
+                                </AccountTriggerFallback>
                             ) : (
-                                <div className="app-rail-avatar-fallback">
-                                    {loggedIn && profile ? (
-                                        <span className="text-[11px] font-medium">
-                                            {profile.nickname.slice(0, 1)}
-                                        </span>
-                                    ) : (
-                                        <User className="size-3.5 opacity-70" />
-                                    )}
-                                </div>
+                                <AccountTriggerFallback pixels={24} />
                             )}
                         </DropdownMenuTrigger>
                         <AccountMenuContent
@@ -243,16 +246,9 @@ function CompactSidebar({
                         />
                     </DropdownMenu>
                 ) : mode === "bilibili" ? (
-                    <BilibiliAccountMenu
-                        variant="compact"
-                        avatarPixels={28}
-                        className="mt-1.5 size-8"
-                    />
+                    <BilibiliAccountMenu variant="compact" />
                 ) : mode === "qishui" ? (
-                    <QishuiAccountMenu
-                        variant="compact"
-                        className="mt-1.5 size-8"
-                    />
+                    <QishuiAccountMenu variant="compact" />
                 ) : null}
             </div>
 
