@@ -117,21 +117,45 @@ function VirtualGrid<T>({
     const scrollParentRef = useRef<HTMLElement | Window | null>(null)
     const frameRef = useRef<number | null>(null)
     const [measuredRowHeight, setMeasuredRowHeight] = useState(0)
+    const [gridWidth, setGridWidth] = useState(0)
     const safeColumns = Math.max(1, Math.floor(columns))
     const rowCount = Math.ceil(items.length / safeColumns)
     const virtualized = items.length > virtualizeAfter
     const [range, setRange] = useState<VisibleRowRange>(() =>
         initialRange(rowCount, virtualized),
     )
+    // 首次渲染按容器宽度估算卡片行高（封面为正方形 + 两行文案），
+    // 避免移动端先套用桌面 236px 估算高度产生大片行间空白
+    const responsiveEstimate = gridWidth > 0
+        ? Math.max(
+              120,
+              (Math.max(
+                  0,
+                  gridWidth - Math.max(0, safeColumns - 1) * columnGap,
+              ) /
+                  safeColumns) +
+                  58,
+          )
+        : estimatedRowHeight
     const rowHeight = Math.max(
         MIN_ROW_HEIGHT,
-        measuredRowHeight || estimatedRowHeight,
+        measuredRowHeight || responsiveEstimate,
     )
     const rowStride = rowHeight + rowGap
 
     const measureRow = useCallback(() => {
+        const grid = gridRef.current
+        if (!grid) {
+            return
+        }
+        const nextWidth = grid.getBoundingClientRect().width
+        if (nextWidth > 0) {
+            setGridWidth((current) =>
+                Math.abs(current - nextWidth) < 0.5 ? current : nextWidth,
+            )
+        }
         const firstRow =
-            gridRef.current?.querySelector<HTMLElement>("[data-virtual-row]")
+            grid.querySelector<HTMLElement>("[data-virtual-row]")
         if (!firstRow) {
             return
         }
@@ -184,6 +208,10 @@ function VirtualGrid<T>({
             frameRef.current = null
         }
         scrollParentRef.current = null
+        if (!virtualized) {
+            measureRow()
+            return
+        }
         setRange(initialRange(rowCount, virtualized))
         measureRow()
         updateRange()
@@ -224,6 +252,47 @@ function VirtualGrid<T>({
             observer.disconnect()
         }
     }, [scheduleUpdate, virtualized])
+
+    useEffect(() => {
+        if (!virtualized) {
+            return
+        }
+        const firstRow =
+            gridRef.current?.querySelector<HTMLElement>("[data-virtual-row]")
+        if (!firstRow) {
+            return
+        }
+        // 字体加载、封面比例或窗口旋转导致行高变化时重新测量
+        const observer = new ResizeObserver(measureRow)
+        observer.observe(firstRow)
+        return () => observer.disconnect()
+    }, [virtualized, columns, measureRow])
+
+    if (!virtualized) {
+        return (
+            <div
+                ref={gridRef}
+                className={cn("grid min-w-0", className)}
+                style={{
+                    gridTemplateColumns: `repeat(${safeColumns}, minmax(0, 1fr))`,
+                    columnGap,
+                    rowGap,
+                    overflowAnchor: "none",
+                }}
+                data-virtual-grid="false"
+            >
+                {items.map((item, index) => (
+                    <div
+                        key={getItemKey(item, index)}
+                        className="min-w-0"
+                        data-virtual-index={index}
+                    >
+                        {renderItem(item, index)}
+                    </div>
+                ))}
+            </div>
+        )
+    }
 
     const startRow = virtualized ? range.start : 0
     const endRow = virtualized ? range.end : rowCount

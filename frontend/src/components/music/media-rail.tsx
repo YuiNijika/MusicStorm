@@ -63,7 +63,12 @@ function RailControls({
     }, [api, sync])
 
     return (
-        <div className={cn("flex shrink-0 items-center gap-1.5", className)}>
+        <div
+            className={cn(
+                "hidden shrink-0 items-center gap-1.5 md:flex",
+                className,
+            )}
+        >
             <button
                 type="button"
                 aria-label="上一页"

@@ -32,8 +32,9 @@ const MediaCard = memo(function MediaCard({
         <button
             type="button"
             onClick={onClick}
+            data-active={active ? "true" : "false"}
             className={cn(
-                "group relative flex shrink-0 cursor-pointer flex-col gap-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                "media-card group relative flex shrink-0 cursor-pointer flex-col gap-2.5 text-left outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 // 悬停上浮走 hover 时长，按下瞬间缩短到 press 时长——按压反馈必须先到位
                 "transition-transform duration-[var(--duration-hover)] hover:-translate-y-0.5 active:scale-[0.98] active:duration-[var(--duration-press)]",
                 widthClassName,
@@ -42,7 +43,7 @@ const MediaCard = memo(function MediaCard({
         >
             <div
                 className={cn(
-                    "apple-card-shadow relative overflow-hidden rounded-[14px] ring-1 ring-foreground/10",
+                    "media-card-frame apple-card-shadow relative overflow-hidden rounded-[14px] ring-1 ring-foreground/10",
                     "transition-shadow duration-[var(--duration-hover)]",
                     "group-hover:shadow-[var(--shadow-float)] group-hover:ring-foreground/15",
                     active && "ring-2 ring-primary/70",
@@ -52,7 +53,7 @@ const MediaCard = memo(function MediaCard({
                     src={coverUrl}
                     alt={title}
                     size="xl"
-                    className="rounded-[14px] shadow-none transition-transform duration-[var(--duration-enter)] ease-[var(--ease-enter)] group-hover:scale-[1.02]"
+                    className="media-card-art rounded-[14px] shadow-none transition-transform duration-[var(--duration-enter)] ease-[var(--ease-enter)] group-hover:scale-[1.02]"
                 />
                 {overlay}
                 {/* hover 播放键是纯装饰，点击仍走整卡；外部已注入覆盖层时不再重复叠加 */}
@@ -60,7 +61,7 @@ const MediaCard = memo(function MediaCard({
                     <span
                         aria-hidden
                         className={cn(
-                            "pointer-events-none absolute bottom-2 right-2 z-[1] flex size-9 items-center justify-center rounded-full",
+                            "media-card-play pointer-events-none absolute bottom-2 right-2 z-[1] flex size-9 items-center justify-center rounded-full",
                             "bg-primary text-primary-foreground shadow-[var(--shadow-float)]",
                             "translate-y-1 opacity-0 transition-[opacity,transform] duration-[var(--duration-hover)] ease-[var(--ease-enter)]",
                             "group-hover:translate-y-0 group-hover:opacity-100",

@@ -1014,7 +1014,7 @@ function FullPlayer({ open, titleBarStyle = "mac", onClose }: FullPlayerProps) {
                                         willChange: "transform",
                                     }}
                                 >
-                                    <div className="flex w-full min-h-0 shrink-0 flex-col items-center overflow-hidden px-6 pb-4">
+                                    <div className="flex w-full min-h-0 shrink-0 flex-col items-center overflow-hidden px-4 pb-4">
                                         <div className="my-auto flex min-h-0 w-full max-w-[min(440px,82vw)] flex-col items-center gap-5">
                                             <div className="w-full">
                                                 <button

@@ -912,3 +912,72 @@ html[data-content-width="custom"] .app-stage-inner {
         width: 100%;
     }
 }
+
+/* ---------- 移动端统一边距与滚动容器 ---------- */
+
+@media (max-width: 767px) {
+    /* 所有内容宽度模式在移动端统一 16px 边距，并兼容刘海/挖孔安全区；
+       避免 full/custom 的 20px 与 nav/player 的 8px/12px 各说各话 */
+    .app-stage-inner,
+    html[data-content-width] .app-stage-inner,
+    html[data-content-width="full"] .app-stage-inner,
+    html[data-content-width="half"] .app-stage-inner,
+    html[data-content-width="narrow"] .app-stage-inner,
+    html[data-content-width="custom"] .app-stage-inner {
+        width: 100%;
+        max-width: none;
+        min-width: 0;
+        margin-right: 0;
+        margin-left: 0;
+        padding-top: 16px;
+        padding-bottom: 24px;
+        padding-right: max(16px, env(safe-area-inset-right));
+        padding-left: max(16px, env(safe-area-inset-left));
+    }
+
+    /* 手机原生容器可滚动，不保留桌面 15px 滚动条槽，否则右侧视觉边距比左侧多一条 */
+    .page-content-host {
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+
+    .page-content-host::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+
+    .app-stage .mobile-nav-bar > div:first-child {
+        padding-right: max(16px, env(safe-area-inset-right));
+        padding-left: max(16px, env(safe-area-inset-left));
+    }
+
+    .section-heading {
+        padding-right: 0;
+        padding-left: 0;
+    }
+
+    /* 触屏设备上 :hover 会粘在上次点击的卡片上，导致封面持续上浮并露出播放键；
+       移动端只保留按压反馈，播放键仅对正在播放项常显 */
+    .media-card:hover:not(:active) {
+        transform: none;
+    }
+
+    .media-card:hover .media-card-art {
+        transform: none;
+    }
+
+    .media-card:hover .media-card-play {
+        opacity: 0;
+        transform: translateY(0.25rem);
+    }
+
+    .media-card[data-active="true"] .media-card-play {
+        opacity: 1;
+        transform: none;
+    }
+
+    .media-card:active {
+        transform: scale(0.98);
+    }
+}

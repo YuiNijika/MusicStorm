@@ -104,7 +104,7 @@ function AreaFilter<T extends string | number>({
     onChange: (next: T) => void
 }) {
     return (
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex w-full items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-auto md:flex-wrap md:overflow-visible">
             {options.map((option) => {
                 const active = option.value === value
                 return (
@@ -113,7 +113,7 @@ function AreaFilter<T extends string | number>({
                         type="button"
                         onClick={() => onChange(option.value)}
                         className={cn(
-                            "inline-flex h-7 cursor-pointer items-center rounded-full px-3 text-[12px] font-medium transition-colors",
+                            "inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full px-3.5 text-[13px] font-medium whitespace-nowrap transition-colors md:h-7 md:px-3 md:text-[12px]",
                             active
                                 ? "bg-foreground text-background"
                                 : "bg-[var(--surface-fill)] text-muted-foreground hover:bg-[var(--surface-fill-hover)] hover:text-foreground",

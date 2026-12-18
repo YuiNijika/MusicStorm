@@ -37,7 +37,8 @@ function colsFromWidth(
     width: number,
     minimumColumns = DEFAULT_MINIMUM_COLUMNS,
 ): number {
-    let columns = DEFAULT_MINIMUM_COLUMNS
+    const minimum = clampColumns(minimumColumns)
+    let columns = minimum
     if (width >= COL_4_MIN) {
         columns = 4
     }
@@ -47,7 +48,7 @@ function colsFromWidth(
     if (width >= COL_6_MIN) {
         columns = 6
     }
-    return clampColumns(Math.max(columns, minimumColumns))
+    return clampColumns(Math.max(columns, minimum))
 }
 
 function initialColumns(minimumColumns: number): number {

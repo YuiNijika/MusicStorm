@@ -23,6 +23,7 @@ import {
     lazy,
     Suspense,
     useCallback,
+    useEffect,
     useLayoutEffect,
     useRef,
     useState,
@@ -125,7 +126,7 @@ function MobileNavBar({ activeRoute, onNavigate, showActive = true }: MobileNavB
                     : undefined
             }
         >
-            <div className="flex items-center justify-between gap-1 px-2 py-2">
+            <div className="flex items-center justify-between gap-1 px-4 py-2">
                 {/* Segmented tabs — Apple Music 风格滑动指示器 */}
                 <SegmentedTabs
                     tabs={mobileTabs}
@@ -496,6 +497,22 @@ function SegmentedTabs({
     showActive = true,
 }: SegmentedTabsProps) {
     const indicatorRef = useRef<HTMLButtonElement>(null)
+
+    // 窄屏下 Tab 横向滚动时，确保当前页按钮始终滚入可见区域
+    useEffect(() => {
+        const active = indicatorRef.current
+        const strip = active?.parentElement
+        if (!active || !strip) {
+            return
+        }
+        const left = active.offsetLeft
+        const right = left + active.offsetWidth
+        if (left < strip.scrollLeft) {
+            strip.scrollLeft = left
+        } else if (right > strip.scrollLeft + strip.clientWidth) {
+            strip.scrollLeft = right - strip.clientWidth
+        }
+    }, [activeRoute, tabs])
 
     return (
         <div
