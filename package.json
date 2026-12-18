@@ -1,7 +1,7 @@
 {
   "name": "music-storm",
   "private": true,
-  "version": "26.12.18-alpha",
+  "version": "26.12.19",
   "type": "module",
   "engines": {
     "node": "^20.19.0 || >=22.12.0"
