@@ -981,3 +981,19 @@ html[data-content-width="custom"] .app-stage-inner {
         transform: scale(0.98);
     }
 }
+
+/* 移动端左侧导航抽屉 */
+.sheet-mobile-nav {
+    width: min(86vw, 320px) !important;
+    max-width: none !important;
+    gap: 0 !important;
+    padding: 0 !important;
+    overflow: hidden;
+    border-radius: 0 24px 24px 0;
+    background: var(--popover) !important;
+    box-shadow: var(--shadow-float);
+}
+
+.first-mode-dialog {
+    max-width: min(512px, calc(100vw - 2rem)) !important;
+}

@@ -34,7 +34,7 @@ function FirstModeDialog({ mode, onSelect }: FirstModeDialogProps) {
     return (
         <Dialog open onOpenChange={() => { }}>
             <DialogContent
-                className="max-w-lg gap-6"
+                className="first-mode-dialog gap-6"
                 showCloseButton={false}
             >
                 <DialogHeader className="pr-6">
