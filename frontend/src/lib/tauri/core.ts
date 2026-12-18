@@ -39,6 +39,23 @@ async function dispatchAppCommand<TResult>(
     return result as TResult
 }
 
+function withDefaultDevice(
+    devices: Array<{ id: string; name: string; isDefault?: boolean }>,
+): Array<{ id: string; name: string; isDefault: boolean }> {
+    const normalized = devices.map((device) => ({
+        id: device.id,
+        name: device.name,
+        isDefault: Boolean(device.isDefault),
+    }))
+    if (normalized.some((device) => device.id === "default")) {
+        return normalized
+    }
+    return [
+        { id: "default", name: "系统默认输出", isDefault: true },
+        ...normalized,
+    ]
+}
+
 async function invokeBuiltin<TResult>(
     command: string,
     args: InvokeArgs,
@@ -81,9 +98,13 @@ async function invokeBuiltin<TResult>(
                 speed: numberArg(args, "rate"),
             })) as TResult
         case "audio_list_devices":
-            return (await KSM.audio.devices.list()).devices as TResult
+            return withDefaultDevice(
+                (await KSM.audio.devices.list()).devices,
+            ) as TResult
         case "audio_probe": {
-            const devices = (await KSM.audio.devices.list()).devices
+            const devices = withDefaultDevice(
+                (await KSM.audio.devices.list()).devices,
+            )
             return {
                 available: devices.length > 0,
                 backend: "kasumi",
@@ -126,8 +147,21 @@ async function invokeBuiltin<TResult>(
             }
             return result as TResult
         }
-        case "audio_get_output_mode":
-            return (await KSM.audio.output.getMode()) as TResult
+        case "audio_get_output_mode": {
+            const [output, state] = await Promise.all([
+                KSM.audio.output.getMode(),
+                KSM.audio.state.get(),
+            ])
+            const exclusive = output.mode === "exclusive"
+            return {
+                exclusive,
+                supportsExclusive: false,
+                deviceId: state.deviceId ?? "default",
+                lastError: null,
+                backend: "kasumi",
+                note: exclusive ? "独占输出" : "共享输出",
+            } as TResult
+        }
         case "audio_set_device":
             return (await KSM.audio.devices.set({
                 deviceId: stringArg(args, "deviceId"),

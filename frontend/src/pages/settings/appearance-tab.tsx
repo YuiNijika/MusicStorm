@@ -596,14 +596,6 @@ function AppearanceTab({
                     </label>
                 </SettingsGroup>
 
-                <SettingsGroup
-                    className="lg:col-span-2"
-                    title="内容宽度"
-                    description="主内容区域宽度：全宽占满主内容并保留四边 20px 边距"
-                >
-                    <ContentWidthControl />
-                </SettingsGroup>
-
                 <SettingsGroup title="界面布局" description="标题栏、侧栏、资料库与通知">
                     {!nativeMacOS ? (
                         <ChoiceRow label="标题栏样式">
@@ -698,6 +690,14 @@ function AppearanceTab({
                         value={toastPrefs.margin}
                         onChange={(margin) => handleToastPrefs({ margin })}
                     />
+                </SettingsGroup>
+
+                <SettingsGroup
+                    className="lg:col-span-2"
+                    title="内容宽度"
+                    description="主内容区域宽度：全宽占满主内容并保留四边 20px 边距"
+                >
+                    <ContentWidthControl />
                 </SettingsGroup>
 
                 <SettingsGroup

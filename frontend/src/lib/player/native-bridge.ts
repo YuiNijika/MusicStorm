@@ -31,10 +31,21 @@ type AudioProbeResult = {
 }
 
 async function listAudioDevices(): Promise<AudioDeviceInfo[]> {
+    const fallback: AudioDeviceInfo[] = [
+        { id: "default", name: "系统默认输出", isDefault: true },
+    ]
     if (!isTauriRuntime()) {
-        return [{ id: "default", name: "系统默认输出", isDefault: true }]
+        return fallback
     }
-    return invoke<AudioDeviceInfo[]>("audio_list_devices")
+    try {
+        const devices = await invoke<AudioDeviceInfo[]>("audio_list_devices")
+        if (!devices.some((device) => device.id === "default")) {
+            return [...fallback, ...devices]
+        }
+        return devices
+    } catch {
+        return fallback
+    }
 }
 
 async function getAudioOutputMode(): Promise<AudioOutputMode | null> {

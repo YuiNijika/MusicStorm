@@ -97,15 +97,20 @@ function PlaybackTab() {
 
     useEffect(() => {
         let cancelled = false
-        void Promise.all([listAudioDevices(), getAudioOutputMode()]).then(
-            ([nextDevices, mode]) => {
-                if (cancelled) {
-                    return
-                }
-                setDevices(nextDevices)
-                setAudioMode(mode)
-            },
-        )
+        void Promise.allSettled([
+            listAudioDevices(),
+            getAudioOutputMode(),
+        ]).then(([devicesResult, modeResult]) => {
+            if (cancelled) {
+                return
+            }
+            if (devicesResult.status === "fulfilled") {
+                setDevices(devicesResult.value)
+            }
+            if (modeResult.status === "fulfilled") {
+                setAudioMode(modeResult.value)
+            }
+        })
         return () => {
             cancelled = true
         }

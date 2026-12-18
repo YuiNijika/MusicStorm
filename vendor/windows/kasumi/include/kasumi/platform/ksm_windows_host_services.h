@@ -357,6 +357,7 @@ private:
     std::optional<std::int64_t> audio_duration_ms_;
     double audio_volume_ = 1.0;
     double audio_speed_ = 1.0;
+    std::string audio_device_id_ = "default";
     bool audio_loaded_ = false;
     bool audio_playing_ = false;
     bool tray_visible_ = false;

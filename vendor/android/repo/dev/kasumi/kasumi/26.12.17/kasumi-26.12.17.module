@@ -84,11 +84,11 @@
         {
           "name": "kasumi-26.12.17.aar",
           "url": "kasumi-26.12.17.aar",
-          "size": 408755,
-          "sha512": "d77c36fe3de1a6de6e7a05275a58b1e1f567d4b433fb3516cdf18acac9157509a241660cc343bfa75dd36e8d464cdc02b78c2300462ac65b5785a970ab2e5daf",
-          "sha256": "77fb04d46ba0f4ab2b4e7e3b2f6b33048c6f0d1cc54cc1f282e97dd4cb17d4c7",
-          "sha1": "b5a5a8595e4fd2d1498e68edef4cea1728a49b19",
-          "md5": "95bc08bd5744667d3bcc11d20ce3720d"
+          "size": 410379,
+          "sha512": "19aeed7279b35cdc7c4502201b5073c2e2cddbf7a2048df969277fbcc23af28fc028ee8db62da93712d79f81e114cd4ef7b13c6e8fcf99a352504976c332e5f9",
+          "sha256": "406f5b6a129e7f5eff48fed102675a795204b78ea34be76a24407f4f0018a3fb",
+          "sha1": "75e71a1e765b1ed167efb6b0cba0962c6a581861",
+          "md5": "be15d6fd7b1f4b6378002b124bb96b0c"
         }
       ]
     },
@@ -162,11 +162,11 @@
         {
           "name": "kasumi-26.12.17.aar",
           "url": "kasumi-26.12.17.aar",
-          "size": 408755,
-          "sha512": "d77c36fe3de1a6de6e7a05275a58b1e1f567d4b433fb3516cdf18acac9157509a241660cc343bfa75dd36e8d464cdc02b78c2300462ac65b5785a970ab2e5daf",
-          "sha256": "77fb04d46ba0f4ab2b4e7e3b2f6b33048c6f0d1cc54cc1f282e97dd4cb17d4c7",
-          "sha1": "b5a5a8595e4fd2d1498e68edef4cea1728a49b19",
-          "md5": "95bc08bd5744667d3bcc11d20ce3720d"
+          "size": 410379,
+          "sha512": "19aeed7279b35cdc7c4502201b5073c2e2cddbf7a2048df969277fbcc23af28fc028ee8db62da93712d79f81e114cd4ef7b13c6e8fcf99a352504976c332e5f9",
+          "sha256": "406f5b6a129e7f5eff48fed102675a795204b78ea34be76a24407f4f0018a3fb",
+          "sha1": "75e71a1e765b1ed167efb6b0cba0962c6a581861",
+          "md5": "be15d6fd7b1f4b6378002b124bb96b0c"
         }
       ]
     }
