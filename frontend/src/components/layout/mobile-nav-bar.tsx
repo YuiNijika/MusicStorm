@@ -11,23 +11,41 @@ import {
     Menu,
     Monitor,
     MoonStar,
+    Palette,
     Podcast,
     Search,
     Settings2,
     SunMedium,
     User,
+    UserPlus,
     X,
     type LucideIcon,
 } from "lucide-react"
 import {
     lazy,
     Suspense,
-    useCallback,
-    useEffect,
     useState,
     type CSSProperties,
 } from "react"
 
+import { ContentWidthControl } from "@/components/app/content-width-control"
+import { useFrontendMode } from "@/components/app/frontend-mode-provider"
+import { useTheme } from "@/components/app/theme-provider"
+import { AccountMenu as BilibiliAccountMenu } from "@/components/bilibili/account-menu"
+import { ModeSwitch } from "@/components/layout/mode-switch"
+import { ModeIcon } from "@/components/mode-icon"
+import { QishuiAccountMenu } from "@/components/qishui/account-menu"
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuGroup,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
     Sheet,
     SheetClose,
@@ -35,37 +53,20 @@ import {
     SheetDescription,
     SheetTitle,
 } from "@/components/ui/sheet"
-import { ModeIcon } from "@/components/mode-icon"
 import { useNeteaseSessionSafe } from "@/hooks/use-netease-session"
-import { useQishuiSession } from "@/hooks/use-qishui-session"
 import { useOpenAuthOnExpiry } from "@/hooks/use-open-auth-on-expiry"
-import { useTheme } from "@/components/app/theme-provider"
-import { useFrontendMode } from "@/components/app/frontend-mode-provider"
 import {
     ACCENT_OPTIONS,
     accentSwatch,
     resolveAccentHue,
 } from "@/lib/appearance/appearance-prefs"
-import {
-    AUTH_EVENT as BILIBILI_AUTH_EVENT,
-    fetchBilibiliAuthStatus,
-    logoutBilibili,
-    type BilibiliAccount,
-} from "@/lib/bilibili/auth"
 import { bilibiliImageReferrerPolicy } from "@/lib/bilibili/image"
-import {
-    FRONTEND_MODE_OPTIONS,
-    type FrontendMode,
-    type WorkspaceLayoutItem,
-    type WorkspaceModule,
-} from "@/lib/frontend-mode"
-import { notifyInfo } from "@/lib/notify"
+import type { FrontendMode } from "@/lib/frontend-mode"
 import { openNeteaseRegister } from "@/lib/netease/open-register"
-import { suppressNextRouteTransition } from "@/lib/app/route-transition"
-import type { AppRoute } from "@/lib/routes"
 import { isAndroid } from "@/lib/platform"
-import { isWebMode } from "@/lib/web-mode"
+import type { AppRoute } from "@/lib/routes"
 import { cn } from "@/lib/utils"
+import { isWebMode } from "@/lib/web-mode"
 
 const ICONS: Record<AppRoute, LucideIcon> = {
     feedback: Settings2,
@@ -87,18 +88,6 @@ const MODE_TITLES: Record<FrontendMode, string> = {
     bilibili: "哔哩哔哩",
 }
 
-const MODE_LABELS: Record<FrontendMode, string> = {
-    netease: "网易云",
-    qishui: "汽水音乐",
-    bilibili: "哔哩哔哩",
-}
-
-const MODE_HINTS: Record<FrontendMode, string> = {
-    netease: "侧栏模块、首页推荐与搜索已切换为网易云",
-    qishui: "侧栏模块、首页推荐与搜索已切换为汽水音乐",
-    bilibili: "侧栏模块、首页推荐与搜索已切换为哔哩哔哩",
-}
-
 type NavItem = {
     id: AppRoute
     label: string
@@ -109,21 +98,9 @@ const SETTINGS_ITEM: NavItem = {
     label: "设置",
 }
 
-const THEME_OPTIONS = [
-    { id: "system", label: "跟随系统", Icon: Monitor },
-    { id: "light", label: "浅色", Icon: SunMedium },
-    { id: "dark", label: "深色", Icon: MoonStar },
-] as const
-
 const NeteaseAuthDialog = lazy(() =>
     import("@/components/auth/netease-auth-dialog").then((m) => ({
         default: m.NeteaseAuthDialog,
-    })),
-)
-
-const BilibiliAuthDialog = lazy(() =>
-    import("@/components/bilibili/auth-dialog").then((m) => ({
-        default: m.AuthDialog,
     })),
 )
 
@@ -133,29 +110,10 @@ type MobileNavBarProps = {
     showActive?: boolean
 }
 
-type DrawerAccount = {
-    ready: boolean
-    loggedIn: boolean
-    name: string
-    subtitle: string
-    avatarUrl?: string | null
-    onLogin?: () => void
-    onRegister?: () => void
-    onLogout?: () => void
-}
-
-function fallbackRoute(mode: FrontendMode): AppRoute {
-    return mode === "bilibili"
-        ? "bilibili"
-        : mode === "qishui"
-          ? "qishui"
-          : "home"
-}
-
 function pageTitle(
     route: AppRoute,
     mode: FrontendMode,
-    visibleModules: WorkspaceModule[],
+    visibleModules: NavItem[],
 ): string {
     if (route === "settings" || route === "feedback") {
         return "设置"
@@ -175,118 +133,28 @@ function pageTitle(
     )
 }
 
-function AccountAvatar({
-    ready,
-    src,
-    name,
-}: {
-    ready: boolean
-    src?: string | null
-    name: string
-}) {
-    if (!ready) {
-        return (
-            <span className="size-11 shrink-0 animate-pulse rounded-full bg-[var(--surface-fill)]" />
-        )
-    }
-    if (src) {
-        return (
-            <img
-                src={src}
-                alt=""
-                referrerPolicy={bilibiliImageReferrerPolicy(src)}
-                loading="lazy"
-                decoding="async"
-                className="size-11 shrink-0 rounded-full object-cover ring-1 ring-foreground/10"
-            />
-        )
-    }
-    return (
-        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/12 text-[15px] font-semibold text-primary ring-1 ring-primary/15">
-            {name ? name.slice(0, 1) : <User className="size-5" />}
-        </span>
-    )
-}
-
-function DrawerAccountCard({ account }: { account: DrawerAccount }) {
-    return (
-        <div className="rounded-[18px] border border-[var(--border)] bg-[var(--surface-fill)] p-3">
-            <div className="flex min-w-0 items-center gap-3">
-                <AccountAvatar
-                    ready={account.ready}
-                    src={account.avatarUrl}
-                    name={account.name}
-                />
-                <div className="min-w-0 flex-1">
-                    {account.ready ? (
-                        <>
-                            <p className="truncate text-[14px] font-semibold tracking-[-0.01em]">
-                                {account.name}
-                            </p>
-                            <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-                                {account.subtitle}
-                            </p>
-                        </>
-                    ) : (
-                        <>
-                            <span className="block h-3.5 w-24 animate-pulse rounded-full bg-[var(--surface-fill-hover)]" />
-                            <span className="mt-2 block h-2.5 w-32 animate-pulse rounded-full bg-[var(--surface-fill-hover)]" />
-                        </>
-                    )}
-                </div>
-                {account.ready ? (
-                    account.loggedIn ? (
-                        <button
-                            type="button"
-                            onClick={account.onLogout}
-                            aria-label="退出登录"
-                            title="退出登录"
-                            className="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-[var(--surface-fill-hover)] hover:text-destructive active:scale-[0.95] focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                            <LogOut className="size-4" />
-                        </button>
-                    ) : (
-                        <button
-                            type="button"
-                            onClick={account.onLogin}
-                            className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-foreground px-3.5 text-[12px] font-medium text-background transition-transform active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-ring"
-                        >
-                            <LogIn className="size-3.5" />
-                            登录
-                        </button>
-                    )
-                ) : null}
-            </div>
-            {account.ready && !account.loggedIn && account.onRegister ? (
-                <button
-                    type="button"
-                    onClick={account.onRegister}
-                    className="mt-2.5 w-full cursor-pointer text-left text-[11px] text-muted-foreground underline-offset-2 transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                >
-                    还没有账号？立即注册
-                </button>
-            ) : null}
-        </div>
-    )
-}
-
 function MobileNavBar({
     activeRoute,
     onNavigate,
     showActive = true,
 }: MobileNavBarProps) {
     const { ready, loggedIn, profile, logout } = useNeteaseSessionSafe()
-    const { mode, layouts, visibleModules, setMode } = useFrontendMode()
-    const qishui = useQishuiSession()
-    const { theme, setTheme, appearance, setAccent, setCustomHue } = useTheme()
+    const { mode, visibleModules } = useFrontendMode()
+    const {
+        theme,
+        setTheme,
+        appearance,
+        setAccent,
+        setTintScope,
+        setCustomHue,
+        setGlassOpacity,
+        setGlassBlur,
+    } = useTheme()
 
     const [drawerOpen, setDrawerOpen] = useState(false)
     const [authOpen, setAuthOpen] = useState(false)
-    const [bilibiliAuthOpen, setBilibiliAuthOpen] = useState(false)
-    const [bilibiliReady, setBilibiliReady] = useState(false)
-    const [bilibiliAccount, setBilibiliAccount] =
-        useState<BilibiliAccount | null>(null)
 
+    // 登录失效时自动弹出网易云登录对话框
     useOpenAuthOnExpiry(() => {
         if (mode === "netease") {
             setDrawerOpen(false)
@@ -294,126 +162,9 @@ function MobileNavBar({
         }
     })
 
-    useEffect(() => {
-        if (mode !== "bilibili") {
-            return
-        }
-        let active = true
-        function sync() {
-            void fetchBilibiliAuthStatus()
-                .then((status) => {
-                    if (active) {
-                        setBilibiliAccount(status.account)
-                    }
-                })
-                .catch(() => {
-                    if (active) {
-                        setBilibiliAccount(null)
-                    }
-                })
-                .finally(() => {
-                    if (active) {
-                        setBilibiliReady(true)
-                    }
-                })
-        }
-        sync()
-        window.addEventListener(BILIBILI_AUTH_EVENT, sync)
-        return () => {
-            active = false
-            window.removeEventListener(BILIBILI_AUTH_EVENT, sync)
-        }
-    }, [mode])
-
-    const closeDrawer = useCallback(() => setDrawerOpen(false), [])
-
-    const go = useCallback(
-        (route: AppRoute) => {
-            closeDrawer()
-            onNavigate(route)
-        },
-        [closeDrawer, onNavigate],
-    )
-
-    function switchMode(next: FrontendMode) {
-        if (next === mode) {
-            return
-        }
-        const firstVisible: WorkspaceLayoutItem | undefined = layouts[next].find(
-            (item) => item.visible,
-        )
-        const nextLabel = MODE_LABELS[next]
-        setMode(next)
-        suppressNextRouteTransition()
-        closeDrawer()
-        onNavigate(firstVisible?.id ?? fallbackRoute(next))
-        notifyInfo(`已切换到${nextLabel}`, { description: MODE_HINTS[next] })
-    }
-
-    function accountForMode(): DrawerAccount {
-        if (mode === "qishui") {
-            const name = qishui.profile?.nickname || "汽水音乐"
-            const subtitle = qishui.loggedIn
-                ? qishui.profile?.is_vip
-                    ? `汽水音乐 VIP${qishui.profile.vip_stage ? ` · ${qishui.profile.vip_stage}` : ""}`
-                    : "汽水音乐账号"
-                : "扫码登录，同步歌单与每日推荐"
-            return {
-                ready: true,
-                loggedIn: qishui.loggedIn,
-                name,
-                subtitle,
-                avatarUrl: qishui.profile?.avatar_url,
-                onLogin: () => {
-                    closeDrawer()
-                    qishui.openLogin()
-                },
-                onLogout: () => qishui.logout(),
-            }
-        }
-        if (mode === "bilibili") {
-            return {
-                ready: bilibiliReady,
-                loggedIn: Boolean(bilibiliAccount),
-                name: bilibiliAccount?.name || "哔哩哔哩",
-                subtitle: bilibiliAccount
-                    ? `UID ${bilibiliAccount.mid}`
-                    : "登录后同步收藏夹与播放记录",
-                avatarUrl: bilibiliAccount?.avatarUrl,
-                onLogin: () => {
-                    closeDrawer()
-                    setBilibiliAuthOpen(true)
-                },
-                onLogout: () => {
-                    void logoutBilibili().then(() => setBilibiliAccount(null))
-                },
-            }
-        }
-        return {
-            ready,
-            loggedIn,
-            name: loggedIn ? profile?.nickname ?? "网易云音乐用户" : "网易云音乐",
-            subtitle: loggedIn
-                ? "已登录网易云音乐"
-                : "登录后同步歌单、每日推荐与听歌统计",
-            avatarUrl: profile?.avatarUrl,
-            onLogin: () => {
-                closeDrawer()
-                setAuthOpen(true)
-            },
-            onRegister: () => {
-                closeDrawer()
-                void openNeteaseRegister()
-            },
-            onLogout: () => logout(),
-        }
-    }
-
     const customActive = appearance.accent === "custom"
     const customHue = resolveAccentHue(appearance)
-    const account = accountForMode()
     const title = pageTitle(activeRoute, mode, visibleModules)
-    const modeOptions = FRONTEND_MODE_OPTIONS
 
     const navItem = (module: NavItem, icon: LucideIcon) => {
         const Icon = icon
@@ -422,7 +173,10 @@ function MobileNavBar({
             <button
                 key={module.id}
                 type="button"
-                onClick={() => go(module.id)}
+                onClick={() => {
+                    setDrawerOpen(false)
+                    onNavigate(module.id)
+                }}
                 aria-current={active ? "page" : undefined}
                 className={cn(
                     "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-left text-[14px] font-medium transition-[background-color,color,transform] active:scale-[0.99] active:duration-[var(--duration-press)] focus-visible:outline-2 focus-visible:outline-ring",
@@ -461,33 +215,404 @@ function MobileNavBar({
                         : undefined
                 }
             >
-                <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center gap-1 px-4 py-2">
+                <div className="flex items-center gap-1 px-4 py-2">
                     <button
                         type="button"
                         aria-label="打开导航菜单"
                         aria-haspopup="dialog"
                         aria-expanded={drawerOpen}
                         onClick={() => setDrawerOpen(true)}
-                        className="flex size-11 cursor-pointer items-center justify-center rounded-full text-foreground/85 transition-[background-color,transform] hover:bg-[var(--surface-fill)] active:scale-[0.94] active:duration-[var(--duration-press)] focus-visible:outline-2 focus-visible:outline-ring"
+                        className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-foreground/85 transition-[background-color,transform] hover:bg-[var(--surface-fill)] active:scale-[0.94] active:duration-[var(--duration-press)] focus-visible:outline-2 focus-visible:outline-ring"
                     >
                         <Menu className="size-5" strokeWidth={2.1} />
                     </button>
-                    <h1 className="min-w-0 truncate text-center text-[16px] font-semibold tracking-[-0.02em] text-foreground">
+                    <h1 className="min-w-0 flex-1 truncate px-1 text-center text-[16px] font-semibold tracking-[-0.02em] text-foreground">
                         {title}
                     </h1>
-                    <button
-                        type="button"
-                        aria-label="全局搜索"
-                        aria-current={activeRoute === "search" ? "page" : undefined}
-                        onClick={() => go("search")}
-                        className={cn(
-                            "flex size-11 cursor-pointer items-center justify-center rounded-full text-foreground/85 transition-[background-color,transform] hover:bg-[var(--surface-fill)] active:scale-[0.94] active:duration-[var(--duration-press)] focus-visible:outline-2 focus-visible:outline-ring",
-                            activeRoute === "search" &&
-                                "bg-[var(--surface-fill)] text-foreground",
-                        )}
-                    >
-                        <Search className="size-5" strokeWidth={2.1} />
-                    </button>
+                    <div className="flex shrink-0 items-center">
+                        <button
+                            type="button"
+                            aria-label="全局搜索"
+                            aria-current={
+                                activeRoute === "search" ? "page" : undefined
+                            }
+                            onClick={() => onNavigate("search")}
+                            className={cn(
+                                "flex size-10 cursor-pointer items-center justify-center rounded-full transition-[background-color,transform] hover:bg-[var(--surface-fill)] active:scale-[0.94] active:duration-[var(--duration-press)] focus-visible:outline-2 focus-visible:outline-ring",
+                                activeRoute === "search"
+                                    ? "bg-[var(--surface-fill)] text-foreground"
+                                    : "text-foreground/80",
+                            )}
+                        >
+                            <Search className="size-5" strokeWidth={2} />
+                        </button>
+
+                        {/* 调色板：移动端快捷改明暗、色调、毛玻璃与内容宽度 */}
+                        <DropdownMenu>
+                            <DropdownMenuTrigger
+                                aria-label="调色板"
+                                title="调色板"
+                                className="flex size-10 cursor-pointer items-center justify-center rounded-full text-foreground/80 transition-[color,background-color,transform] hover:bg-[var(--surface-fill)] hover:text-foreground active:scale-[0.94] active:duration-[var(--duration-press)] focus-visible:outline-2 focus-visible:outline-ring"
+                            >
+                                <Palette className="size-[19px]" strokeWidth={1.9} />
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent
+                                side="bottom"
+                                align="end"
+                                className="max-h-[min(78dvh,620px)] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto p-3"
+                            >
+                                <DropdownMenuRadioGroup
+                                    value={theme}
+                                    onValueChange={(value) => {
+                                        if (
+                                            value === "light" ||
+                                            value === "dark" ||
+                                            value === "system"
+                                        ) {
+                                            setTheme(value)
+                                        }
+                                    }}
+                                >
+                                    <DropdownMenuLabel className="text-[11px] text-muted-foreground">
+                                        明暗
+                                    </DropdownMenuLabel>
+                                    <div className="flex flex-col">
+                                        <DropdownMenuRadioItem
+                                            value="system"
+                                            className="cursor-pointer"
+                                        >
+                                            <Monitor className="mr-1.5 size-3.5" />
+                                            系统
+                                        </DropdownMenuRadioItem>
+                                        <DropdownMenuRadioItem
+                                            value="light"
+                                            className="cursor-pointer"
+                                        >
+                                            <SunMedium className="mr-1.5 size-3.5" />
+                                            浅色
+                                        </DropdownMenuRadioItem>
+                                        <DropdownMenuRadioItem
+                                            value="dark"
+                                            className="cursor-pointer"
+                                        >
+                                            <MoonStar className="mr-1.5 size-3.5" />
+                                            深色
+                                        </DropdownMenuRadioItem>
+                                    </div>
+                                </DropdownMenuRadioGroup>
+
+                                <DropdownMenuSeparator />
+
+                                <DropdownMenuGroup>
+                                    <DropdownMenuLabel className="text-[11px] text-muted-foreground">
+                                        色调
+                                    </DropdownMenuLabel>
+                                    <div
+                                        className="apple-segmented mx-1 mb-2 flex"
+                                        role="group"
+                                        aria-label="调色范围"
+                                    >
+                                        <button
+                                            type="button"
+                                            aria-pressed={
+                                                appearance.tintScope === "accent"
+                                            }
+                                            onClick={() => setTintScope("accent")}
+                                            className="apple-segmented-item min-w-0 flex-1 cursor-pointer px-2.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:text-foreground"
+                                        >
+                                            强调色
+                                        </button>
+                                        <button
+                                            type="button"
+                                            aria-pressed={
+                                                appearance.tintScope === "global"
+                                            }
+                                            onClick={() => setTintScope("global")}
+                                            className="apple-segmented-item min-w-0 flex-1 cursor-pointer px-2.5 text-[11px] font-medium whitespace-nowrap text-muted-foreground aria-pressed:text-foreground"
+                                        >
+                                            全局色调
+                                        </button>
+                                    </div>
+                                    <div className="flex flex-wrap gap-3">
+                                        {ACCENT_OPTIONS.map((option) => {
+                                            const active =
+                                                appearance.accent === option.id
+                                            return (
+                                                <button
+                                                    key={option.id}
+                                                    type="button"
+                                                    aria-label={option.label}
+                                                    onClick={() =>
+                                                        setAccent(option.id)
+                                                    }
+                                                    className={cn(
+                                                        "size-8 cursor-pointer rounded-full transition-transform",
+                                                        "ring-offset-2 ring-offset-popover active:scale-95",
+                                                        active
+                                                            ? "ring-2 ring-foreground/80"
+                                                            : "ring-1 ring-foreground/10",
+                                                    )}
+                                                    style={{
+                                                        background: accentSwatch(
+                                                            option.hue,
+                                                            option.id === "neutral",
+                                                        ),
+                                                    }}
+                                                />
+                                            )
+                                        })}
+                                        <button
+                                            type="button"
+                                            aria-label="自定义色相"
+                                            onClick={() => setCustomHue(customHue)}
+                                            className={cn(
+                                                "size-8 cursor-pointer overflow-hidden rounded-full transition-transform",
+                                                "ring-offset-2 ring-offset-popover active:scale-95",
+                                                customActive
+                                                    ? "ring-2 ring-foreground/80"
+                                                    : "ring-1 ring-foreground/10",
+                                            )}
+                                            style={{
+                                                background: `conic-gradient(
+                                                    oklch(0.7 0.16 0),
+                                                    oklch(0.7 0.16 60),
+                                                    oklch(0.7 0.16 120),
+                                                    oklch(0.7 0.16 180),
+                                                    oklch(0.7 0.16 240),
+                                                    oklch(0.7 0.16 300),
+                                                    oklch(0.7 0.16 360)
+                                                )`,
+                                            }}
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5 px-1 pt-2 pb-1.5">
+                                        <span className="flex items-center justify-between text-[11px] text-muted-foreground">
+                                            自定义色相
+                                            <span className="tabular-nums">
+                                                {customHue}°
+                                            </span>
+                                        </span>
+                                        <input
+                                            type="range"
+                                            min={0}
+                                            max={359}
+                                            step={1}
+                                            value={customHue}
+                                            onChange={(event) =>
+                                                setCustomHue(
+                                                    Number(
+                                                        event.currentTarget
+                                                            .value,
+                                                    ),
+                                                )
+                                            }
+                                            className="progress-range w-full"
+                                            aria-label="自定义色相"
+                                            style={
+                                                {
+                                                    "--progress": `${(customHue / 359) * 100}%`,
+                                                } as CSSProperties
+                                            }
+                                        />
+                                        <div
+                                            className="h-1.5 w-full rounded-full"
+                                            style={{
+                                                background: `linear-gradient(
+                                                    to right,
+                                                    oklch(0.7 0.16 0),
+                                                    oklch(0.7 0.16 60),
+                                                    oklch(0.7 0.16 120),
+                                                    oklch(0.7 0.16 180),
+                                                    oklch(0.7 0.16 240),
+                                                    oklch(0.7 0.16 300),
+                                                    oklch(0.7 0.16 360)
+                                                ))`,
+                                            }}
+                                        />
+                                    </div>
+                                </DropdownMenuGroup>
+
+                                <DropdownMenuSeparator />
+
+                                <DropdownMenuGroup>
+                                    <DropdownMenuLabel className="text-[11px] text-muted-foreground">
+                                        毛玻璃
+                                    </DropdownMenuLabel>
+                                    <div className="space-y-3 px-1 py-1.5">
+                                        <label className="block space-y-1.5">
+                                            <span className="flex items-center justify-between text-[11px] text-muted-foreground">
+                                                透明度
+                                                <span className="tabular-nums">
+                                                    {Math.round(
+                                                        appearance.glassOpacity * 100,
+                                                    )}
+                                                    %
+                                                </span>
+                                            </span>
+                                            <input
+                                                type="range"
+                                                min={0.35}
+                                                max={0.9}
+                                                step={0.01}
+                                                value={appearance.glassOpacity}
+                                                onChange={(event) =>
+                                                    setGlassOpacity(
+                                                        Number(
+                                                            event.currentTarget
+                                                                .value,
+                                                        ),
+                                                    )
+                                                }
+                                                className="progress-range w-full"
+                                                aria-label="毛玻璃透明度"
+                                                style={
+                                                    {
+                                                        "--progress": `${((appearance.glassOpacity - 0.35) / 0.55) * 100}%`,
+                                                    } as CSSProperties
+                                                }
+                                            />
+                                        </label>
+                                        <label className="block space-y-1.5">
+                                            <span className="flex items-center justify-between text-[11px] text-muted-foreground">
+                                                模糊
+                                                <span className="tabular-nums">
+                                                    {Math.round(
+                                                        appearance.glassBlur,
+                                                    )}
+                                                    px
+                                                </span>
+                                            </span>
+                                            <input
+                                                type="range"
+                                                min={8}
+                                                max={48}
+                                                step={1}
+                                                value={appearance.glassBlur}
+                                                onChange={(event) =>
+                                                    setGlassBlur(
+                                                        Number(
+                                                            event.currentTarget
+                                                                .value,
+                                                        ),
+                                                    )
+                                                }
+                                                className="progress-range w-full"
+                                                aria-label="模糊强度"
+                                                style={
+                                                    {
+                                                        "--progress": `${((appearance.glassBlur - 8) / 40) * 100}%`,
+                                                    } as CSSProperties
+                                                }
+                                            />
+                                        </label>
+                                    </div>
+                                </DropdownMenuGroup>
+
+                                <DropdownMenuSeparator />
+
+                                <DropdownMenuGroup>
+                                    <DropdownMenuLabel className="text-[11px] text-muted-foreground">
+                                        内容宽度
+                                    </DropdownMenuLabel>
+                                    <div className="px-1 pb-1.5">
+                                        <ContentWidthControl compact />
+                                    </div>
+                                </DropdownMenuGroup>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+
+                        <ModeSwitch variant="icon" onNavigate={onNavigate} />
+
+                        {/* 账号入口 */}
+                        {mode === "netease" ? (
+                            <DropdownMenu>
+                                <DropdownMenuTrigger
+                                    aria-label="账号菜单"
+                                    title="账号"
+                                    className={cn(
+                                        "ml-0.5 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full",
+                                        "transition-[color,background-color,transform] active:scale-[0.95] active:duration-[var(--duration-press)]",
+                                        "hover:bg-[var(--surface-fill)] focus-visible:outline-2 focus-visible:outline-ring",
+                                    )}
+                                >
+                                    {!ready ? (
+                                        <div className="size-6 animate-pulse rounded-full bg-[var(--surface-fill)]" />
+                                    ) : loggedIn && profile?.avatarUrl ? (
+                                        <img
+                                            src={profile.avatarUrl}
+                                            alt=""
+                                            referrerPolicy={bilibiliImageReferrerPolicy(
+                                                profile.avatarUrl,
+                                            )}
+                                            loading="lazy"
+                                            decoding="async"
+                                            className="size-6 rounded-full object-cover"
+                                        />
+                                    ) : (
+                                        <User className="size-5 opacity-60" />
+                                    )}
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent
+                                    side="bottom"
+                                    align="end"
+                                    className="min-w-[160px]"
+                                >
+                                    {loggedIn ? (
+                                        <>
+                                            <div className="px-2 py-1.5">
+                                                <p className="truncate text-[13px] font-medium">
+                                                    {profile?.nickname ??
+                                                        "已登录"}
+                                                </p>
+                                            </div>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem
+                                                onClick={() => logout()}
+                                                className="cursor-pointer gap-2"
+                                            >
+                                                <LogOut className="size-3.5" />
+                                                退出
+                                            </DropdownMenuItem>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <DropdownMenuItem
+                                                onClick={() =>
+                                                    setAuthOpen(true)
+                                                }
+                                                className="cursor-pointer gap-2"
+                                            >
+                                                <LogIn className="size-3.5" />
+                                                登录
+                                            </DropdownMenuItem>
+                                            <DropdownMenuItem
+                                                onClick={() =>
+                                                    void openNeteaseRegister()
+                                                }
+                                                className="cursor-pointer gap-2"
+                                            >
+                                                <UserPlus className="size-3.5" />
+                                                注册
+                                            </DropdownMenuItem>
+                                        </>
+                                    )}
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        ) : mode === "bilibili" ? (
+                            <BilibiliAccountMenu
+                                variant="compact"
+                                side="bottom"
+                                align="end"
+                                avatarPixels={24}
+                                className="ml-0.5 size-10"
+                            />
+                        ) : mode === "qishui" ? (
+                            <QishuiAccountMenu
+                                variant="compact"
+                                className="ml-0.5 size-10"
+                            />
+                        ) : null}
+                    </div>
                 </div>
 
                 <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
@@ -498,7 +623,7 @@ function MobileNavBar({
                     >
                         <SheetTitle className="sr-only">主导航</SheetTitle>
                         <SheetDescription className="sr-only">
-                            页面导航、账号、模式与外观快捷设置
+                            页面导航菜单
                         </SheetDescription>
                         <div className="flex h-full min-h-0 flex-col">
                             <div
@@ -531,177 +656,25 @@ function MobileNavBar({
                                 </SheetClose>
                             </div>
 
-                            <div
+                            <nav
+                                aria-label="页面导航"
                                 className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-5"
                                 style={{
                                     paddingBottom:
                                         "max(20px, env(safe-area-inset-bottom))",
                                 }}
                             >
-                                <DrawerAccountCard account={account} />
-
-                                <div className="mt-4">
-                                    <p className="px-3 pb-1.5 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-                                        导航
-                                    </p>
-                                    <div className="space-y-0.5">
-                                        {visibleModules.map((module) =>
-                                            navItem(module, ICONS[module.id]),
-                                        )}
-                                    </div>
-                                    <div className="my-2 h-px bg-[var(--border)]" />
-                                    {navItem(SETTINGS_ITEM, Settings2)}
+                                <p className="px-3 pt-1 pb-1.5 text-[10px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+                                    导航
+                                </p>
+                                <div className="space-y-0.5">
+                                    {visibleModules.map((module) =>
+                                        navItem(module, ICONS[module.id]),
+                                    )}
                                 </div>
-
-                                <div className="mt-4 rounded-[18px] border border-[var(--border)] p-3">
-                                    <p className="mb-2 text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                                        切换模式
-                                    </p>
-                                    <div className="grid grid-cols-3 gap-1.5">
-                                        {modeOptions.map((option) => {
-                                            const active = option.id === mode
-                                            return (
-                                                <button
-                                                    key={option.id}
-                                                    type="button"
-                                                    aria-pressed={active}
-                                                    onClick={() => switchMode(option.id)}
-                                                    className={cn(
-                                                        "flex min-h-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-medium transition-[background-color,color,transform] active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-ring",
-                                                        active
-                                                            ? "bg-foreground text-background shadow-sm"
-                                                            : "bg-[var(--surface-fill)] text-muted-foreground hover:bg-[var(--surface-fill-hover)] hover:text-foreground",
-                                                    )}
-                                                >
-                                                    <ModeIcon
-                                                        mode={option.id}
-                                                        className="size-4"
-                                                    />
-                                                    <span className="max-w-full truncate">
-                                                        {MODE_LABELS[option.id]}
-                                                    </span>
-                                                </button>
-                                            )
-                                        })}
-                                    </div>
-                                </div>
-
-                                <div className="mt-3 rounded-[18px] border border-[var(--border)] p-3">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <p className="text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase">
-                                            外观
-                                        </p>
-                                        <div
-                                            role="group"
-                                            aria-label="明暗模式"
-                                            className="apple-segmented flex"
-                                        >
-                                            {THEME_OPTIONS.map(({ id, label, Icon }) => {
-                                                const active = theme === id
-                                                return (
-                                                    <button
-                                                        key={id}
-                                                        type="button"
-                                                        aria-label={label}
-                                                        title={label}
-                                                        aria-pressed={active}
-                                                        onClick={() => setTheme(id)}
-                                                        className="apple-segmented-item flex size-8 cursor-pointer items-center justify-center text-muted-foreground aria-pressed:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                                                    >
-                                                        <Icon className="size-4" />
-                                                    </button>
-                                                )
-                                            })}
-                                        </div>
-                                    </div>
-                                    <div className="mt-3 flex items-center gap-2.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                                        {ACCENT_OPTIONS.map((option) => {
-                                            const active = appearance.accent === option.id
-                                            return (
-                                                <button
-                                                    key={option.id}
-                                                    type="button"
-                                                    aria-label={option.label}
-                                                    title={option.label}
-                                                    aria-pressed={active}
-                                                    onClick={() => setAccent(option.id)}
-                                                    className={cn(
-                                                        "size-7 shrink-0 cursor-pointer rounded-full transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                                                        active
-                                                            ? "ring-2 ring-foreground/80 ring-offset-2 ring-offset-[var(--popover)]"
-                                                            : "ring-1 ring-foreground/10",
-                                                    )}
-                                                    style={{
-                                                        background: accentSwatch(
-                                                            option.hue,
-                                                            option.id === "neutral",
-                                                        ),
-                                                    }}
-                                                />
-                                            )
-                                        })}
-                                        <button
-                                            type="button"
-                                            aria-label="自定义色相"
-                                            title="自定义色相"
-                                            aria-pressed={customActive}
-                                            onClick={() => setCustomHue(customHue)}
-                                            className={cn(
-                                                "size-7 shrink-0 cursor-pointer overflow-hidden rounded-full transition-transform active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                                                customActive
-                                                    ? "ring-2 ring-foreground/80 ring-offset-2 ring-offset-[var(--popover)]"
-                                                    : "ring-1 ring-foreground/10",
-                                            )}
-                                            style={{
-                                                background: `conic-gradient(
-                                                    oklch(0.7 0.16 0),
-                                                    oklch(0.7 0.16 60),
-                                                    oklch(0.7 0.16 120),
-                                                    oklch(0.7 0.16 180),
-                                                    oklch(0.7 0.16 240),
-                                                    oklch(0.7 0.16 300),
-                                                    oklch(0.7 0.16 360)
-                                                )`,
-                                            }}
-                                        />
-                                    </div>
-                                    {customActive ? (
-                                        <div className="mt-2.5 space-y-1.5">
-                                            <span className="flex items-center justify-between text-[11px] text-muted-foreground">
-                                                自定义色相
-                                                <span className="tabular-nums">
-                                                    {customHue}°
-                                                </span>
-                                            </span>
-                                            <input
-                                                type="range"
-                                                min={0}
-                                                max={359}
-                                                step={1}
-                                                value={customHue}
-                                                onChange={(event) =>
-                                                    setCustomHue(
-                                                        Number(
-                                                            event.currentTarget
-                                                                .value,
-                                                        ),
-                                                    )
-                                                }
-                                                className="progress-range w-full"
-                                                aria-label="自定义色相"
-                                                style={
-                                                    {
-                                                        "--progress": `${(customHue / 359) * 100}%`,
-                                                    } as CSSProperties
-                                                }
-                                            />
-                                        </div>
-                                    ) : null}
-                                    <p className="mt-2.5 text-[11px] text-muted-foreground">
-                                        更多外观与内容宽度可在设置中调整
-                                    </p>
-                                </div>
-                            </div>
+                                <div className="my-2 h-px bg-[var(--border)]" />
+                                {navItem(SETTINGS_ITEM, Settings2)}
+                            </nav>
                         </div>
                     </SheetContent>
                 </Sheet>
@@ -712,15 +685,6 @@ function MobileNavBar({
                     <NeteaseAuthDialog
                         open={authOpen}
                         onOpenChange={setAuthOpen}
-                    />
-                </Suspense>
-            ) : null}
-
-            {bilibiliAuthOpen ? (
-                <Suspense fallback={null}>
-                    <BilibiliAuthDialog
-                        open={bilibiliAuthOpen}
-                        onOpenChange={setBilibiliAuthOpen}
                     />
                 </Suspense>
             ) : null}
