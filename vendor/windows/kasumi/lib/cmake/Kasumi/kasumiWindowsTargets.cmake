@@ -7,7 +7,7 @@ if(CMAKE_VERSION VERSION_LESS "3.0.0")
    message(FATAL_ERROR "CMake >= 3.0.0 required")
 endif()
 cmake_policy(PUSH)
-cmake_policy(VERSION 3.0.0...4.1)
+cmake_policy(VERSION 3.0.0...4.3)
 #----------------------------------------------------------------
 # Generated CMake target import file.
 #----------------------------------------------------------------
@@ -62,7 +62,7 @@ set_target_properties(Kasumi::kasumi_windows_bridge_core PROPERTIES
   INTERFACE_COMPILE_DEFINITIONS "UNICODE;_UNICODE;KASUMI_ENABLE_SMOKE_TEST=\$<BOOL:OFF>"
   INTERFACE_COMPILE_FEATURES "cxx_std_20"
   INTERFACE_INCLUDE_DIRECTORIES "${_IMPORT_PREFIX}/include;${_IMPORT_PREFIX}/include"
-  INTERFACE_LINK_LIBRARIES "nlohmann_json::nlohmann_json;unofficial::sqlite3::sqlite3;comdlg32;comctl32;gdi32;msimg32;odbc32;ole32;shell32;shlwapi;user32;winmm;winhttp;dnsapi;unofficial::webview2::webview2"
+  INTERFACE_LINK_LIBRARIES "nlohmann_json::nlohmann_json;unofficial::sqlite3::sqlite3;bcrypt;comdlg32;comctl32;dbghelp;gdi32;msimg32;odbc32;ole32;shell32;shlwapi;user32;winmm;winhttp;dnsapi;unofficial::webview2::webview2"
 )
 
 # Create imported target Kasumi::kasumi_windows_bridge_plugins
@@ -72,7 +72,7 @@ set_target_properties(Kasumi::kasumi_windows_bridge_plugins PROPERTIES
   INTERFACE_COMPILE_DEFINITIONS "UNICODE;_UNICODE;KASUMI_ENABLE_SMOKE_TEST=\$<BOOL:OFF>"
   INTERFACE_COMPILE_FEATURES "cxx_std_20"
   INTERFACE_INCLUDE_DIRECTORIES "${_IMPORT_PREFIX}/include;${_IMPORT_PREFIX}/include"
-  INTERFACE_LINK_LIBRARIES "nlohmann_json::nlohmann_json;unofficial::sqlite3::sqlite3;comdlg32;comctl32;gdi32;msimg32;odbc32;ole32;shell32;shlwapi;user32;winmm;winhttp;dnsapi;unofficial::webview2::webview2;Kasumi::kasumi_windows_bridge_core"
+  INTERFACE_LINK_LIBRARIES "nlohmann_json::nlohmann_json;unofficial::sqlite3::sqlite3;bcrypt;comdlg32;comctl32;dbghelp;gdi32;msimg32;odbc32;ole32;shell32;shlwapi;user32;winmm;winhttp;dnsapi;unofficial::webview2::webview2;Kasumi::kasumi_windows_bridge_core"
 )
 
 # Create imported target Kasumi::kasumi_windows_bridge_runtime
@@ -82,7 +82,7 @@ set_target_properties(Kasumi::kasumi_windows_bridge_runtime PROPERTIES
   INTERFACE_COMPILE_DEFINITIONS "UNICODE;_UNICODE;KASUMI_ENABLE_SMOKE_TEST=\$<BOOL:OFF>"
   INTERFACE_COMPILE_FEATURES "cxx_std_20"
   INTERFACE_INCLUDE_DIRECTORIES "${_IMPORT_PREFIX}/include;${_IMPORT_PREFIX}/include"
-  INTERFACE_LINK_LIBRARIES "nlohmann_json::nlohmann_json;unofficial::sqlite3::sqlite3;comdlg32;comctl32;gdi32;msimg32;odbc32;ole32;shell32;shlwapi;user32;winmm;winhttp;dnsapi;unofficial::webview2::webview2;Kasumi::kasumi_windows_bridge_plugins"
+  INTERFACE_LINK_LIBRARIES "nlohmann_json::nlohmann_json;unofficial::sqlite3::sqlite3;bcrypt;comdlg32;comctl32;dbghelp;gdi32;msimg32;odbc32;ole32;shell32;shlwapi;user32;winmm;winhttp;dnsapi;unofficial::webview2::webview2;Kasumi::kasumi_windows_bridge_plugins"
 )
 
 # Create imported target Kasumi::kasumi_windows_bridge

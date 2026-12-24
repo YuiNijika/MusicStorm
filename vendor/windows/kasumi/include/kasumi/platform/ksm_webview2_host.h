@@ -30,6 +30,7 @@ struct KSMWebView2ViewOptions {
   std::uint64_t window_id = 0;
   std::vector<std::string> allowed_commands = {};
   std::vector<std::string> allowed_permissions = {};
+  std::function<void(bool)> on_first_navigation = {};
 };
 
 struct KSMWebView2ErrorPageOptions {
@@ -90,6 +91,7 @@ public:
 
   bool InitializeSession(InitializationCallback callback = {});
   bool Initialize(InitializationCallback callback = {});
+  void SetAutoReveal(bool enabled);
   std::shared_ptr<KSMWebView2View> CreateView(
       const KSMWebView2ViewOptions &options = {},
       InitializationCallback callback = {});

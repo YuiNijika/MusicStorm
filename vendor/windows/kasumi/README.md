@@ -22,6 +22,7 @@
 | `src/plugins/ksm_notification_plugin.h` | 通知命令插件 |
 | `src/plugins/ksm_window_plugin.h` | 窗口命令插件 |
 | `src/plugins/ksm_http_plugin.h` | HTTPS 下载命令插件 |
+| `src/plugins/ksm_crpc_plugin.h` | cRPC 加密后端请求插件（WinHTTP + AES-256-GCM） |
 | `src/plugins/ksm_shell_plugin.h` | 外部链接命令插件 |
 | `src/plugins/ksm_sql_plugin.h` | SQL 命令插件与宿主驱动分发 |
 | `src/plugins/ksm_path_plugin.h` | 虚拟路径命令插件 |
@@ -32,8 +33,10 @@
 | `src/platform/ksm_win32_resource_provider.h` | 从 Win32 `RCDATA` 读取页面、样式和脚本 |
 | `src/platform/ksm_webview_host.h` | 共享命令线程池、单 timer scheduler、超时、取消、单响应和事件投递 |
 | `src/platform/ksm_window_frame.h` | 无标题栏窗口样式、缩放边框、最小/最大尺寸和工作区处理 |
+| `src/platform/ksm_crash_handler.h` | 未处理异常捕获、崩溃日志、调用栈开关与原生崩溃对话框 |
 | `src/platform/ksm_webview2_host.h` | 共享 WebView2 Environment、窗口级会话、多个独立 WebView 视图和 UI 线程回投 |
 | `tests/contract_runner.cpp` | Windows 契约、安全策略和生命周期测试 |
+| `tests/crash_handler_test.cpp` | 崩溃日志、调用栈开关、`std::terminate` 与退出码端到端测试 |
 | `examples/win32-host/` | 独立 Win32 + WebView2 示例工程 |
 
 Windows 当前实现 **47/47 个适用命令**。`device.getInfo` 是 Android 专属命令，
@@ -43,8 +46,9 @@ Windows 返回 `NOT_SUPPORTED`。
 
 Windows 示例从仓库根目录 `kasumi.config.json` 读取 `windows.packageName`、
 `windows.version`、`windows.commands`、`windows.permissions`，以及可选的
-`windows.decorations`、`windows.window`、`windows.errorPage`、
-`windows.shell.allowedOrigins` 和 `windows.http.allowedOrigins`：
+`windows.decorations`、`windows.window`、`windows.errorPage`、`windows.loading`、
+`windows.crash`、`windows.shell.allowedOrigins`、`windows.http.allowedOrigins` 和
+`windows.resources`：
 
 ```json
 {
@@ -100,6 +104,11 @@ Windows 示例从仓库根目录 `kasumi.config.json` 读取 `windows.packageNam
 精确 `https` origin。两者默认拒绝，不支持通配符或用户名密码，每一跳下载重定向都要重新匹配。
 `pnpm ksm` 构建与打包默认读取该文件，也可用 `--config <path>` 指定其他配置。
 
+`windows.resources` 是相对配置目录的文件或目录列表。`ksm dev`、`ksm build` 和
+`ksm package` 会把它们复制到 EXE 同级目录（开发输出 `.ksm/dev/windows`、构建输出
+`.ksm/dist/windows`、打包暂存目录），用于随应用分发运行时文件（例如
+`victory.exe`、`XMenuVI.dll`）。这类文件可以只保留在本地并加入 `.gitignore`。
+
 `windows.window` 设置窗口初始标题、位置、尺寸边界、是否可缩放、是否透明、是否置顶、
 是否居中以及创建时是否可见：
 
@@ -147,6 +156,74 @@ Windows 示例从仓库根目录 `kasumi.config.json` 读取 `windows.packageNam
 `KASUMI_ERROR_PAGE_ACCENT_COLOR`、`KASUMI_ERROR_PAGE_ERROR_COLOR`、
 `KASUMI_ERROR_PAGE_TITLE` 与 `KASUMI_ERROR_PAGE_HINT`。
 
+### 崩溃处理
+
+宿主入口在 `wWinMain` 最前面调用 `KSMCrashHandler::Install()`，捕获未处理的 SEH
+异常、未捕获的 C++ 异常（`std::terminate`）与 `abort()`。崩溃时把报告追加写入
+`%LOCALAPPDATA%\Kasumi\Logs\<executable-name>.log`（UTF-16，与 WebView2 日志同一文件；
+目录不可写时回退到 `%TEMP%\Kasumi-crash-<pid>.log`），随后弹出原生对话框显示异常代码、
+异常位置、调用栈状态与日志路径，并在用户确认后以异常代码作为退出码结束进程。
+
+`windows.crash` 控制行为：
+
+| 字段 | 默认值 | 作用 |
+| --- | --- | --- |
+| `enabled` | `true` | 是否安装崩溃处理器 |
+| `dialog` | `true` | 崩溃时是否弹出原生对话框 |
+| `stackTrace` | `true` | 崩溃日志是否输出寄存器、调用栈与已加载模块；设为 `false` 时只写异常摘要 |
+
+```json
+{
+  "windows": {
+    "crash": {
+      "enabled": true,
+      "dialog": true,
+      "stackTrace": false
+    }
+  }
+}
+```
+
+`stackTrace` 开启时，日志包含异常记录与访问违例读写地址、x64 寄存器、调用栈和模块列表。
+调用栈通过 `dbghelp` 解析；EXE 同目录存在 PDB 时会输出符号名与源码行号，否则至少输出
+模块名与偏移（例如 `MusicStorm.exe+0x1A2B`）。硬件异常（访问违例、除零、非法指令）由
+SEH 过滤器处理以保留异常记录和故障上下文，不注册 CRT `SIGSEGV`/`SIGFPE`/`SIGILL`
+处理器；`SIGABRT` 单独捕获以覆盖 `abort()` 与断言失败。
+
+```cpp
+#include <kasumi/platform/ksm_crash_handler.h>
+
+KSMCrashHandlerOptions options;
+options.application_name = L"My App";
+options.application_version = L"1.0.0";
+options.dialog = true;
+options.stack_trace = false;
+KSMCrashHandler::Install(options);
+```
+
+直接使用 CMake 时对应布尔缓存变量是 `KASUMI_CRASH_ENABLED`、`KASUMI_CRASH_DIALOG` 与
+`KASUMI_CRASH_STACK_TRACE`（`ON`/`OFF`）。`--smoke-test` 会自动关闭崩溃对话框，避免
+自动化测试挂起。`KSMCrashHandler::Uninstall()` 可恢复安装前的处理器。
+
+### cRPC 模式
+
+`windows.cRPC` 启用后，前端通过 `KSM.crpc.request` 调用 `crpc.request`，由 C++ 后端
+`KSMCRpcPlugin` 统一处理加密与 HTTP 请求，前端只接触明文 JSON。
+
+| 字段 | 说明 |
+| --- | --- |
+| `enabled` | 是否启用 cRPC 模式，默认 `false` |
+| `baseUrl` | HTTPS 基址，请求发送到 `baseUrl + path` |
+| `key` | base64 编码的 32 字节 AES-256 密钥 |
+
+启用时需要在 `windows.permissions` 加入 `crpc.request`，并在 CMake 中传入
+`KASUMI_CRPC_ENABLED`、`KASUMI_CRPC_BASE_URL`、`KASUMI_CRPC_KEY`。请求使用 POST，
+请求与响应体均为 `{"v":1,"iv":"<base64 12B>","data":"<base64 ciphertext+tag>"}`
+信封（AAD 为 `kasumi-crpc-v1`），明文 JSON 为
+`{"v":1,"method":"GET|POST","path":"...","headers":[...],"body":...}`；响应解密后
+返回 `{ status, headers, data }`。未启用或缺少配置时命令返回 `NOT_SUPPORTED`，权限
+不足返回 `PERMISSION_DENIED`。
+
 ### 应用图标
 
 根级 `icons.window`、`icons.tray` 与 `icons.installer` 使用项目内的 `.ico` 文件。
@@ -168,14 +245,21 @@ ID `102`，未提供时托盘回退到资源 `101`，再回退到系统默认图
 `decorations` 默认是 `true`。设置为 `false` 后，Win32 宿主保留可缩放边框、最小尺寸和
 工作区约束，只隐藏系统标题栏。Kasumi 不会自动绘制窗口按钮，页面需要自行实现标题栏：
 
+无边框模式不会剥离 `WS_CAPTION` / `WS_THICKFRAME` 原生样式，而是通过 `WM_NCCALCSIZE`
+返回零非客户区隐藏标题栏；DWM 仍按标准顶层窗口处理，因此最小化、最大化、还原与关闭
+保留系统交互动画，并继续获得原生阴影、圆角和贴靠行为。最小化、最大化与还原由窗口线程
+执行 `ShowWindow`，避免跨线程调用跳过多显示器/任务栏过渡动画。
+
 无边框窗口默认使用 12 DIP 圆角。Windows 11 通过 DWM 原生圆角，Windows 10 使用窗口区域
 回退；最大化或最小化时自动恢复直角。圆角由宿主处理，页面不需要额外 CSS，也不需要开启
 窗口透明。
 
 顶层 HWND 仍然存在，用于 DWM、任务栏、缩放和命中测试。Kasumi 拦截 `WM_ERASEBKGND`
 并把窗口类背景刷设为空，客户区由 WebView2 子窗口独占绘制，不会先绘制一块原生白色窗口。
-WebView2 控制器与首个页面导航完成前，宿主还会绘制一张原生初始化表面，显示应用名、
-渐变背景、品牌标记和“WebView2 正在初始化”状态，避免露出未初始化的原生空窗口。
+单视图启动默认采用静默初始化：顶层窗口保持隐藏，宿主在后台创建 WebView2 Environment、
+默认 View 并加载首个页面，`NavigationCompleted` 后再显示窗口；正常启动不会看到初始化
+表面。首个页面超过 3 秒仍未就绪时，宿主才显示带原生初始化表面的窗口作为慢启动回退，
+初始化错误或导航失败时显示错误面板并显示窗口。
 
 ```tsx
 import { KSM } from "kasumi-bridge";
@@ -265,6 +349,9 @@ const std::string response = KSM::Invoke(
 
 文件选择器同一时间只接受一个活动请求；已有选择器未完成时，新的 `dialog.openFile` 或
 `dialog.saveFile` 返回 `BUSY`，不会静默返回 `null` 或覆盖待处理状态。
+`dialog.message`、`dialog.confirm`、`dialog.openFile`、`dialog.saveFile`、
+`dialog.openFolder` 与 `dialog.openFiles` 属于交互式命令，未显式传入 `timeoutMs` 时按
+ `1..600000` 的最大值处理；显式传入的 `timeoutMs` 仍然优先。
 
 ```cpp
 const auto roots = KSM::Path::Dirs();
@@ -464,8 +551,9 @@ cmake -S windows/examples/win32-host `
 可选用户数据目录、可选资源提供器和应用版本。初始化时：
 
 1. 检测 Evergreen WebView2 Runtime。
-2. 在默认视图客户区绘制原生初始化表面，按 `windows.window.backgroundColor` 自动选择
-   浅色或深色视觉，并按 DPI 缩放；透明窗口和 smoke test 跳过该表面。
+2. 创建默认 View 的隐藏子窗口和原生初始化表面，按 `windows.window.backgroundColor`
+   自动选择浅色或深色视觉，并按 DPI 缩放；透明窗口和 smoke test 跳过该表面。初始化
+   表面只在慢启动、失败回退或调用方提前显示窗口时可见。
 3. 创建一个窗口级 WebView2 Environment。
 4. 创建默认 WebView 子窗口、Controller 和 CoreWebView2。
 5. 把 Controller 的默认背景色设为配置的 `windows.window.backgroundColor`；透明窗口
@@ -478,9 +566,19 @@ cmake -S windows/examples/win32-host `
 10. 每个 View 在自身子窗口 `WM_SIZE` 时发送物理内容区尺寸的 `window.resized` 事件。
 
 初始化表面完全由框架绘制，不需要页面 CSS 或 JavaScript。首个 `NavigationCompleted`
-后自动撤下；初始化失败、窗口关闭或视图销毁时也会同步清理。宿主应在
-`KSMWebView2Host::Initialize()` 返回 `true` 后再显示顶层窗口，让用户看到的是初始化
-画面而不是原生窗口背景。多视图会话仍建议等所有 `CreateView()` 完成后再显示窗口。
+后自动撤下；初始化失败、窗口关闭或视图销毁时也会同步清理。
+
+`KSMWebView2Host::Initialize()` 默认启用静默启动（自动显示）：调用方只需创建不带
+`WS_VISIBLE` 的隐藏顶层窗口，宿主会在默认 View 首次导航完成后按启动参数显示窗口；
+若窗口在 3 秒内仍未就绪，宿主会带原生初始化表面显示窗口，避免用户面对无窗口的等待。
+`Initialize()` 回调仍表示 Environment、默认 View 和 Controller 已创建；首个页面加载
+结果可由 `KSMWebView2ViewOptions::on_first_navigation` 获取。需要开机静默到托盘或自行
+控制窗口显示时，在 `Initialize()` 前调用 `SetAutoReveal(false)`，并由调用方显示窗口；
+提前显示窗口或使用 `InitializeSession()` 多视图会话时，行为与之前一致，仍由调用方控制
+显示时机。通过 `window.create` 创建的可见次级窗口也默认先隐藏初始化，首个导航完成或
+3 秒超时后再显示；等待期间调用 `window.hide` 会取消自动显示。
+
+多视图会话仍建议等所有 `CreateView()` 完成后再显示窗口。
 
 初始化或首个页面导航失败时，框架会把初始化表面切换为错误面板，显示失败原因、目标
 URL 和日志路径，并隐藏底层的 WebView2 错误页。日志追加写入
@@ -558,8 +656,9 @@ host->InitializeSession([host, window](bool success, const std::string &error) {
 | 方法 | 作用 |
 | --- | --- |
 | `InitializeSession(callback)` | 只创建共享 Environment，不自动创建 View |
-| `Initialize(callback)` | 兼容入口，创建 Environment 和一个默认 View |
-| `CreateView(options, callback)` | 创建独立 View；未指定 `start_url` 时继承宿主默认地址 |
+| `Initialize(callback)` | 兼容入口，创建 Environment 和一个默认 View；默认静默启动并在首个页面就绪后显示窗口 |
+| `SetAutoReveal(enabled)` | 启用或禁用静默启动的自动显示；在 `Initialize()` 前调用 |
+| `CreateView(options, callback)` | 创建独立 View；未指定 `start_url` 时继承宿主默认地址；`on_first_navigation` 在首个页面加载完成或失败时回调一次 |
 | `DestroyView(windowId)` | 关闭并移除指定 View |
 | `view_count()` | 返回当前注册表中的 View 数量 |
 | `SetBounds(bounds)` | 设置父窗口客户区坐标中的像素边界，并取消自动填满 |
@@ -588,6 +687,12 @@ View。尺寸边界会夹取到父窗口客户区；创建参数和 `SetBounds()
 - 取消或超时会关闭 WinHTTP 句柄并删除临时文件。
 - `overwrite` 缺省为 `false`；目标存在返回 `IO_ERROR`。
 - 请求 ID 在创建 `.part` 文件前原子占用；同一 ID 的并发下载返回 `BUSY`。
+
+宿主通用传输基于 WinHTTP（Schannel），适合下载和同源可控接口；它的 TLS/HTTP 指纹与
+Tauri2 的 `reqwest + rustls` 不同。对会校验 TLS 指纹或设备指纹的第三方服务（例如
+网易云 eapi 扫码登录），应用插件应自行提供与 Tauri2 一致的 `reqwest`（`rustls-tls`）
+静态库后端，通过 C ABI 链接进插件，并在插件内执行域名白名单、Cookie 隔离、设备指纹
+轮换与脱敏日志；不要强制复用 WinHTTP 或把应用级 cookie 逻辑下沉到宿主。
 
 `shell.openExternal` 使用 `ShellExecuteW`，服务层再次执行精确 origin 白名单校验。
 默认空白名单，调用方必须通过 `KSMWindowsHostServices` 或 `KSMWebView2Host` 构造参数
@@ -618,6 +723,7 @@ python cli/ksm.py test --platform windows --target example
 | 测试 | 位置 | 覆盖内容 |
 | --- | --- | --- |
 | `kasumi_contract` | SDK 构建目录 | 路由、fail-closed 权限、origin、symlink containment、重复请求 ID、picker `BUSY`、SQL 限额与取消、Store 并发和根入口 |
+| `kasumi_crash_handler` | SDK 构建目录 | 访问违例写入崩溃日志、调用栈/模块开关、`std::terminate` 报告与进程退出码 |
 | `kasumi_win32_example_smoke` | 示例构建目录 | 隐藏启动示例、加载页面、执行 `ping` 并退出 |
 | `kasumi_win32_example_multi_view_smoke` | 示例构建目录 | 同一窗口创建两个 View、独立身份与边界、两个页面分别完成命令写入、关闭单个 View 后其余实例继续运行 |
 
@@ -665,3 +771,7 @@ EXE/DLL 执行 `signtool verify /pa /all`。普通 CI 可以构建未签名产�
 11. SQL 返回 `RESOURCE_LIMIT`：减少结果列、行数或分页查询；连接额度需关闭旧连接后释放。
 12. SQL 一直等待：确认请求 ID 未重复、取消令牌已透传，并检查 SQLite progress handler
     或 ODBC `SQLCancel` 是否执行。
+13. 崩溃后没有对话框或日志：检查 `windows.crash.enabled` 与 `windows.crash.dialog`，
+    确认 `%LOCALAPPDATA%\Kasumi\Logs\<executable-name>.log` 可写，并确认入口已调用
+    `KSMCrashHandler::Install()`；调用栈为空时检查 `windows.crash.stackTrace` 与 PDB 是否
+    与 EXE 同目录。

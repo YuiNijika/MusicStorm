@@ -219,6 +219,6 @@ android {
 }
 
 dependencies {
-    implementation("dev.kasumi:kasumi:26.12.17")
+    implementation("dev.kasumi:kasumi:26.12.23")
 }
 

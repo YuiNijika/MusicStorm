@@ -872,6 +872,59 @@ inline const Json& ArgSchemas() {
     "required": [],
     "additionalProperties": false
   },
+  "crpc.request": {
+    "type": "object",
+    "properties": {
+      "method": {
+        "type": "string",
+        "enum": [
+          "GET",
+          "POST"
+        ]
+      },
+      "path": {
+        "type": "string",
+        "minLength": 1
+      },
+      "headers": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "value": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "value"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "body": {
+        "type": [
+          "object",
+          "array",
+          "string",
+          "number",
+          "boolean",
+          "null"
+        ]
+      },
+      "timeoutMs": {
+        "type": "integer"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
   "http.request": {
     "type": "object",
     "properties": {
@@ -1720,14 +1773,14 @@ public:
 
 inline const std::vector<std::string>& KSMGeneratedContract::Commands() {
     static const std::vector<std::string> values = {
-        "ping", "capabilities.query", "app.getInfo", "device.getInfo", "fs.readText", "fs.writeText", "fs.exists", "fs.remove", "fs.readDir", "fs.mkdir", "fs.stat", "fs.appendText", "fs.copy", "fs.move", "fs.readBytes", "fs.writeBytes", "dialog.message", "dialog.confirm", "dialog.openFile", "dialog.saveFile", "clipboard.readText", "clipboard.writeText", "notification.show", "permission.request", "event.subscribe", "event.unsubscribe", "window.setTitle", "window.minimize", "window.maximize", "window.setSize", "window.startDragging", "window.startResizing", "window.close", "shell.openExternal", "shell.openPath", "shell.showInFolder", "app.singleInstance.state", "app.singleInstance.focus", "tray.show", "tray.hide", "globalShortcut.register", "globalShortcut.unregister", "updater.check", "updater.download", "http.download", "sql.drivers", "sql.open", "sql.query", "sql.execute", "sql.close", "path.dirs", "path.join", "path.normalize", "path.dirname", "path.basename", "path.extname", "path.isAbsolute", "store.get", "store.set", "store.delete", "store.clear", "store.keys", "os.getInfo", "log.write", "app.exit", "http.request", "http.transfer.start", "http.transfer.cancel", "http.cookies.get", "http.cookies.set", "http.cookies.clear", "dialog.openFolder", "dialog.openFiles", "fs.walk", "fs.scope.release", "media.probe", "media.ffmpeg.detect", "media.ffmpeg.validate", "media.ffmpeg.setPath", "media.ffmpeg.pickExecutable", "audio.devices.list", "audio.devices.set", "audio.output.getMode", "audio.output.setExclusive", "audio.eq.set", "audio.speed.set", "audio.probe", "audio.load", "audio.play", "audio.pause", "audio.stop", "audio.seek", "audio.volume.set", "audio.state.get", "mediaSession.update", "mediaSession.clear", "window.create", "window.show", "window.hide", "window.setPosition", "window.setAlwaysOnTop", "window.setTransparent", "window.getState", "event.emit", "tray.configure", "updater.install", "app.openDevtools", "app.deepLink.getPending"
+        "ping", "capabilities.query", "app.getInfo", "device.getInfo", "fs.readText", "fs.writeText", "fs.exists", "fs.remove", "fs.readDir", "fs.mkdir", "fs.stat", "fs.appendText", "fs.copy", "fs.move", "fs.readBytes", "fs.writeBytes", "dialog.message", "dialog.confirm", "dialog.openFile", "dialog.saveFile", "clipboard.readText", "clipboard.writeText", "notification.show", "permission.request", "event.subscribe", "event.unsubscribe", "window.setTitle", "window.minimize", "window.maximize", "window.setSize", "window.startDragging", "window.startResizing", "window.close", "shell.openExternal", "shell.openPath", "shell.showInFolder", "app.singleInstance.state", "app.singleInstance.focus", "tray.show", "tray.hide", "globalShortcut.register", "globalShortcut.unregister", "updater.check", "updater.download", "http.download", "sql.drivers", "sql.open", "sql.query", "sql.execute", "sql.close", "path.dirs", "path.join", "path.normalize", "path.dirname", "path.basename", "path.extname", "path.isAbsolute", "store.get", "store.set", "store.delete", "store.clear", "store.keys", "os.getInfo", "log.write", "app.exit", "crpc.request", "http.request", "http.transfer.start", "http.transfer.cancel", "http.cookies.get", "http.cookies.set", "http.cookies.clear", "dialog.openFolder", "dialog.openFiles", "fs.walk", "fs.scope.release", "media.probe", "media.ffmpeg.detect", "media.ffmpeg.validate", "media.ffmpeg.setPath", "media.ffmpeg.pickExecutable", "audio.devices.list", "audio.devices.set", "audio.output.getMode", "audio.output.setExclusive", "audio.eq.set", "audio.speed.set", "audio.probe", "audio.load", "audio.play", "audio.pause", "audio.stop", "audio.seek", "audio.volume.set", "audio.state.get", "mediaSession.update", "mediaSession.clear", "window.create", "window.show", "window.hide", "window.setPosition", "window.setAlwaysOnTop", "window.setTransparent", "window.getState", "event.emit", "tray.configure", "updater.install", "app.openDevtools", "app.deepLink.getPending"
     };
     return values;
 }
 
 inline const std::vector<std::string>& KSMGeneratedContract::WindowsCommands() {
     static const std::vector<std::string> values = {
-        "ping", "capabilities.query", "app.getInfo", "fs.readText", "fs.writeText", "fs.exists", "fs.remove", "fs.readDir", "fs.mkdir", "fs.stat", "fs.appendText", "fs.copy", "fs.move", "fs.readBytes", "fs.writeBytes", "dialog.message", "dialog.confirm", "dialog.openFile", "dialog.saveFile", "clipboard.readText", "clipboard.writeText", "notification.show", "permission.request", "event.subscribe", "event.unsubscribe", "window.setTitle", "window.minimize", "window.maximize", "window.setSize", "window.startDragging", "window.startResizing", "window.close", "shell.openExternal", "shell.openPath", "shell.showInFolder", "app.singleInstance.state", "app.singleInstance.focus", "tray.show", "tray.hide", "globalShortcut.register", "globalShortcut.unregister", "updater.check", "updater.download", "http.download", "sql.drivers", "sql.open", "sql.query", "sql.execute", "sql.close", "path.dirs", "path.join", "path.normalize", "path.dirname", "path.basename", "path.extname", "path.isAbsolute", "store.get", "store.set", "store.delete", "store.clear", "store.keys", "os.getInfo", "log.write", "app.exit", "http.request", "http.transfer.start", "http.transfer.cancel", "http.cookies.get", "http.cookies.set", "http.cookies.clear", "dialog.openFolder", "dialog.openFiles", "fs.walk", "fs.scope.release", "media.probe", "media.ffmpeg.detect", "media.ffmpeg.validate", "media.ffmpeg.setPath", "media.ffmpeg.pickExecutable", "audio.devices.list", "audio.devices.set", "audio.output.getMode", "audio.output.setExclusive", "audio.eq.set", "audio.speed.set", "audio.probe", "audio.load", "audio.play", "audio.pause", "audio.stop", "audio.seek", "audio.volume.set", "audio.state.get", "window.create", "window.show", "window.hide", "window.setPosition", "window.setAlwaysOnTop", "window.setTransparent", "window.getState", "event.emit", "tray.configure", "updater.install", "app.openDevtools", "app.deepLink.getPending"
+        "ping", "capabilities.query", "app.getInfo", "fs.readText", "fs.writeText", "fs.exists", "fs.remove", "fs.readDir", "fs.mkdir", "fs.stat", "fs.appendText", "fs.copy", "fs.move", "fs.readBytes", "fs.writeBytes", "dialog.message", "dialog.confirm", "dialog.openFile", "dialog.saveFile", "clipboard.readText", "clipboard.writeText", "notification.show", "permission.request", "event.subscribe", "event.unsubscribe", "window.setTitle", "window.minimize", "window.maximize", "window.setSize", "window.startDragging", "window.startResizing", "window.close", "shell.openExternal", "shell.openPath", "shell.showInFolder", "app.singleInstance.state", "app.singleInstance.focus", "tray.show", "tray.hide", "globalShortcut.register", "globalShortcut.unregister", "updater.check", "updater.download", "http.download", "sql.drivers", "sql.open", "sql.query", "sql.execute", "sql.close", "path.dirs", "path.join", "path.normalize", "path.dirname", "path.basename", "path.extname", "path.isAbsolute", "store.get", "store.set", "store.delete", "store.clear", "store.keys", "os.getInfo", "log.write", "app.exit", "crpc.request", "http.request", "http.transfer.start", "http.transfer.cancel", "http.cookies.get", "http.cookies.set", "http.cookies.clear", "dialog.openFolder", "dialog.openFiles", "fs.walk", "fs.scope.release", "media.probe", "media.ffmpeg.detect", "media.ffmpeg.validate", "media.ffmpeg.setPath", "media.ffmpeg.pickExecutable", "audio.devices.list", "audio.devices.set", "audio.output.getMode", "audio.output.setExclusive", "audio.eq.set", "audio.speed.set", "audio.probe", "audio.load", "audio.play", "audio.pause", "audio.stop", "audio.seek", "audio.volume.set", "audio.state.get", "window.create", "window.show", "window.hide", "window.setPosition", "window.setAlwaysOnTop", "window.setTransparent", "window.getState", "event.emit", "tray.configure", "updater.install", "app.openDevtools", "app.deepLink.getPending"
     };
     return values;
 }
@@ -1748,14 +1801,14 @@ inline const std::vector<std::string>& KSMGeneratedContract::Events() {
 
 inline const std::vector<std::string>& KSMGeneratedContract::Permissions() {
     static const std::vector<std::string> values = {
-        "fs.read", "fs.write", "fs.remove", "dialog", "clipboard.read", "clipboard.write", "notification.show", "window.control", "http.download", "shell.open", "device.info", "sql", "store", "os.info", "log.write", "updater", "globalShortcut", "tray", "http.request", "http.cookies", "http.transfer", "media.read", "media.control", "media.probe", "audio.play", "mediaSession", "window.manage", "tray.configure", "updater.install", "app.deepLink", "app.devtools"
+        "fs.read", "fs.write", "fs.remove", "dialog", "clipboard.read", "clipboard.write", "notification.show", "window.control", "http.download", "shell.open", "device.info", "sql", "store", "os.info", "log.write", "updater", "globalShortcut", "tray", "http.request", "crpc.request", "http.cookies", "http.transfer", "media.read", "media.control", "media.probe", "audio.play", "mediaSession", "window.manage", "tray.configure", "updater.install", "app.deepLink", "app.devtools"
     };
     return values;
 }
 
 inline const std::vector<std::string>& KSMGeneratedContract::Plugins() {
     static const std::vector<std::string> values = {
-        "core", "fs", "dialog", "clipboard", "notification", "window", "http", "shell", "device", "sql", "path", "store", "os", "log", "appInstance", "updater", "globalShortcut", "tray", "media", "audio", "mediaSession"
+        "core", "fs", "dialog", "clipboard", "notification", "window", "http", "shell", "device", "sql", "path", "store", "os", "log", "appInstance", "updater", "globalShortcut", "tray", "media", "audio", "crpc", "mediaSession"
     };
     return values;
 }
@@ -2286,6 +2339,25 @@ inline const nlohmann::json& KSMGeneratedContract::PluginMetadata() {
       "audio.error"
     ]
   },
+  "crpc": {
+    "name": "cRPC",
+    "version": "1.0.0",
+    "description": "Encrypted frontend-to-C++ backend request mode.",
+    "frontendPackage": "kasumi-plugin-crpc",
+    "platforms": [
+      "windows"
+    ],
+    "permissions": [
+      "crpc.request"
+    ],
+    "defaultPermissions": [
+      "crpc.request"
+    ],
+    "commands": [
+      "crpc.request"
+    ],
+    "events": []
+  },
   "mediaSession": {
     "name": "Media Session",
     "version": "1.5.0",
@@ -2462,6 +2534,9 @@ inline const nlohmann::json& KSMGeneratedContract::PluginCommands() {
     "audio.volume.set",
     "audio.state.get"
   ],
+  "crpc": [
+    "crpc.request"
+  ],
   "mediaSession": [
     "mediaSession.update",
     "mediaSession.clear"
@@ -2520,6 +2595,7 @@ inline const nlohmann::json& KSMGeneratedContract::PluginEvents() {
     "audio.stateChanged",
     "audio.error"
   ],
+  "crpc": [],
   "mediaSession": [
     "mediaSession.command"
   ]
@@ -2724,6 +2800,9 @@ inline const nlohmann::json& KSMGeneratedContract::CommandPermissions() {
   ],
   "app.exit": [
     "window.control"
+  ],
+  "crpc.request": [
+    "crpc.request"
   ],
   "http.request": [
     "http.request"

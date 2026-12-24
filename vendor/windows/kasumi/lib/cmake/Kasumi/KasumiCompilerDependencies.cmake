@@ -1,8 +1,9 @@
-# MSVC emits /showIncludes lines as UTF-8 when piped, but CMake's automatic
-# prefix detection decodes them with the ANSI code page on non-UTF-8 systems.
-# That garbles the prefix Ninja needs, so header dependencies are silently
-# dropped and incremental builds miss source changes. Re-probe with an explicit
-# UTF-8 decoder and override the prefix used by the Ninja generator.
+# MSVC localizes the /showIncludes prefix and emits it in the active code page.
+# On Windows, CMake decodes child process output from that code page to UTF-8
+# when ENCODING is omitted; forcing ENCODING UTF-8 bypasses the conversion and
+# corrupts localized prefixes such as "注意: 包含文件: ". Re-probe with the
+# default decoding and override the prefix used by the Ninja generator so
+# header dependencies are not silently dropped.
 
 if(NOT MSVC OR NOT CMAKE_GENERATOR MATCHES "^Ninja")
     return()
@@ -33,7 +34,6 @@ execute_process(
     OUTPUT_VARIABLE KASUMI_SHOWINCLUDES_OUTPUT
     ERROR_QUIET
     RESULT_VARIABLE KASUMI_SHOWINCLUDES_RESULT
-    ENCODING UTF-8
 )
 
 if(
@@ -42,13 +42,8 @@ if(
         "(^|\n)([^:\n][^:\n]+:[^:\n]*[^: \n][^: \n]:?[ \t]+)([A-Za-z]:\\\\|\\./|\\.\\\\|/)"
 )
     set(KASUMI_SHOWINCLUDES_PREFIX "${CMAKE_MATCH_2}")
-    string(ASCII 239 191 189 KASUMI_REPLACEMENT_CHARACTER)
-    string(
-        FIND
-        "${KASUMI_SHOWINCLUDES_PREFIX}"
-        "${KASUMI_REPLACEMENT_CHARACTER}"
-        KASUMI_REPLACEMENT_INDEX
-    )
+    string(HEX "${KASUMI_SHOWINCLUDES_PREFIX}" KASUMI_SHOWINCLUDES_PREFIX_HEX)
+    string(FIND "${KASUMI_SHOWINCLUDES_PREFIX_HEX}" "efbfbd" KASUMI_REPLACEMENT_INDEX)
     if(
         KASUMI_REPLACEMENT_INDEX EQUAL -1
         AND NOT CMAKE_CL_SHOWINCLUDES_PREFIX STREQUAL

@@ -166,6 +166,7 @@ public:
     void SetUiThreadRunner(
         std::function<bool(std::function<void()>)> runner
     );
+    bool RunOnWindowUiThread(const std::function<void()>& task);
     bool RegisterGlobalShortcut(const std::string& shortcut) override;
     bool UnregisterGlobalShortcut(const std::string& shortcut) override;
     bool InstallUpdate(
