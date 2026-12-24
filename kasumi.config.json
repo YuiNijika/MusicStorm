@@ -39,7 +39,7 @@
   },
   "windows": {
     "packageName": "music-storm",
-    "version": "26.12.19",
+    "version": "26.12.24",
     "commands": "all",
     "permissions": "all",
     "decorations": false,
@@ -124,7 +124,7 @@
   },
   "android": {
     "packageName": "com.yuinijika.musicstorm",
-    "version": "26.12.19",
+    "version": "26.12.24",
     "commands": "all",
     "permissions": "all",
     "http": {
