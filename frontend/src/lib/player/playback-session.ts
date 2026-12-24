@@ -30,7 +30,10 @@ function isTrack(value: unknown): value is Track {
         typeof t.title === "string" &&
         typeof t.artist === "string" &&
         typeof t.source === "string" &&
-        (t.source === "local" || t.source === "netease" || t.source === "bilibili")
+        (t.source === "local" ||
+            t.source === "netease" ||
+            t.source === "qishui" ||
+            t.source === "bilibili")
     )
 }
 
@@ -79,12 +82,15 @@ function readPlaybackSession(): PlaybackSession | null {
         if (queue.length === 0) {
             return null
         }
+        const storedIndex =
+            typeof data.currentIndex === "number" ? data.currentIndex : 0
+        // -1 表示队列仅预入队、尚无当前曲（“加入队列”不自动播放）
         const currentIndex =
-            typeof data.currentIndex === "number" &&
-            data.currentIndex >= 0 &&
-            data.currentIndex < queue.length
-                ? data.currentIndex
-                : 0
+            storedIndex >= 0 && storedIndex < queue.length
+                ? storedIndex
+                : storedIndex === -1
+                  ? -1
+                  : 0
         return {
             queue,
             currentIndex,

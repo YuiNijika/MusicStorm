@@ -212,14 +212,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             Boolean(
                 !isWebMode() &&
                 playerPrefs.autoPlayOnStartup &&
-                restored?.queue.length,
+                restored &&
+                restored.currentIndex >= 0 &&
+                restored.queue.length,
             ),
     )
     const [positionMs, setPositionMs] = useState(
         () => restored?.positionMs ?? 0,
     )
     const [durationMs, setDurationMs] = useState(() => {
-        const track = restored?.queue[restored.currentIndex]
+        if (!restored || restored.currentIndex < 0) {
+            return 0
+        }
+        const track = restored.queue[restored.currentIndex]
         return track?.durationMs ?? 0
     })
     const [volume, setVolumeState] = useState(() => playerPrefs.volume)
@@ -350,7 +355,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }, [])
 
     useEffect(() => {
-        if (queue.length === 0 || currentIndex < 0) {
+        if (queue.length === 0 || currentIndex >= queue.length) {
             return
         }
         const now = Date.now()
@@ -637,7 +642,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             const currentIndex = indexRef.current
             if (
                 currentQueue.length === 0 ||
-                currentIndex < 0 ||
                 currentIndex >= currentQueue.length
             ) {
                 return
@@ -1553,12 +1557,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const playNext = useCallback((track: Track) => {
         const list = [...queueRef.current]
         const idx = indexRef.current
-        if (list.length === 0 || idx < 0) {
-            // 队列空/无当前曲：没有"下一首"位置可插，直接播
+        if (list.length === 0) {
+            // 队列空：没有"下一首"位置可插，直接播
             playTrack(track)
             return
         }
-        const insertAt = Math.min(idx + 1, list.length)
+        const insertAt = idx < 0 ? 0 : Math.min(idx + 1, list.length)
         // 若曲目已在队列中，先移除旧位置，避免重复
         const existing = list.findIndex((item) => item.id === track.id)
         if (existing >= 0) {
@@ -1573,18 +1577,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setQueue(list)
     }, [playTrack])
 
-    /** 追加到队列末尾（不打断当前播放） */
+    /** 追加到队列末尾（不打断当前播放，允许同一曲目重复入队） */
     const addToQueue = useCallback((track: Track) => {
         const list = [...queueRef.current]
-        if (list.some((item) => item.id === track.id)) {
-            return
-        }
-        if (list.length === 0 || indexRef.current < 0) {
-            playTrack(track)
+        if (list.length === 0) {
+            // 队列为空：只入队，不抢占播放；用户可在队列面板点击播放
+            setQueue([track])
+            setCurrentIndex(-1)
+            setPositionMs(0)
+            setDurationMs(0)
+            notifyInfo("已加入队列", {
+                description: `${track.title} · ${track.artist}`,
+            })
             return
         }
         setQueue([...list, track])
-    }, [playTrack])
+        notifyInfo("已加入队列", {
+            description: `${track.title} · ${track.artist}`,
+        })
+    }, [])
 
     /** 从队列移除指定索引；移除当前曲时切到同位置新曲 */
     const removeFromQueue = useCallback((index: number) => {

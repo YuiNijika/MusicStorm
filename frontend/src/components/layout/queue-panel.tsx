@@ -1,5 +1,5 @@
 import { Library, ListMusic, ListStart, Pause, Play, Trash2, X } from "lucide-react"
-import { memo, useEffect, useRef, useState } from "react"
+import { memo, useEffect, useMemo, useRef, useState } from "react"
 
 import { Cover } from "@/components/music/cover"
 import { AddToPlaylistDialog } from "@/components/music/add-to-playlist-dialog"
@@ -16,6 +16,12 @@ import type { Track } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 const QUEUE_ROW_HEIGHT = 48
+
+type QueueItem = {
+    /** 队列项唯一 key：同曲目允许重复入队，不能只用 track.id */
+    id: string
+    track: Track
+}
 
 // memo：无 props；播放条 200ms tick 连带重渲时整块跳过，自身仍走 usePlayer 按需更新
 const QueuePanel = memo(function QueuePanel() {
@@ -38,6 +44,15 @@ const QueuePanel = memo(function QueuePanel() {
     const isMobile = useIsMobile()
 
     const count = queue.length
+
+    const queueItems = useMemo<QueueItem[]>(() => {
+        const occurrences = new Map<string, number>()
+        return queue.map((track) => {
+            const occurrence = occurrences.get(track.id) ?? 0
+            occurrences.set(track.id, occurrence + 1)
+            return { id: `${track.id}#${occurrence}`, track }
+        })
+    }, [queue])
 
     // 打开面板时滚动到当前播放曲目
     useEffect(() => {
@@ -69,21 +84,21 @@ const QueuePanel = memo(function QueuePanel() {
         return () => cancelAnimationFrame(frame)
     }, [open, currentIndex])
 
-    function handleReorder(next: Track[]) {
-        const prev = queue
+    function handleReorder(next: QueueItem[]) {
+        const prev = queueItems
         if (prev.length !== next.length || prev.length < 2) {
             return
         }
         // DragList 回传的是移动后的完整数组；reorderQueue 需要 from/to 索引。
-        // 通过「移除某项后其余顺序一致」反推移动项及其新旧位置（队列内 id 唯一）。
+        // 通过「移除某项后其余顺序一致」反推移动项及其新旧位置（队列项 id 已去重）。
         for (let i = 0; i < prev.length; i += 1) {
             const moved = prev[i]
             const to = next.findIndex((item) => item.id === moved.id)
             if (to < 0) {
                 continue
             }
-            const prevRest = prev.filter((_, k) => k !== i).map((t) => t.id)
-            const nextRest = next.filter((_, k) => k !== to).map((t) => t.id)
+            const prevRest = prev.filter((_, k) => k !== i).map((item) => item.id)
+            const nextRest = next.filter((_, k) => k !== to).map((item) => item.id)
             if (prevRest.every((id, k) => id === nextRest[k])) {
                 reorderQueue(i, to)
                 return
@@ -150,11 +165,12 @@ const QueuePanel = memo(function QueuePanel() {
                             className="max-h-[min(52vh,420px)] overflow-y-auto p-2"
                         >
                             <DragList
-                                items={queue}
+                                items={queueItems}
                                 enabled={count > 1}
                                 itemHeight={QUEUE_ROW_HEIGHT}
                                 onReorder={handleReorder}
-                                renderItem={(track, index, handle) => {
+                                renderItem={(item, index, handle) => {
+                                    const track = item.track
                                     const active = index === currentIndex
                                     return (
                                         <div
