@@ -1,0 +1,2 @@
+const __vite__mapDeps=(i,m=__vite__mapDeps,d=(m.f||(m.f=["assets/opener-3iyAmm_Q.js","assets/runtime-Bz0U5rkA.js","assets/rolldown-runtime-COiEfhsA.js","assets/jsx-runtime-CldxteV5.js"])))=>i.map(i=>d[i]);
+import{t as e}from"./preload-helper-AF2StScQ.js";async function t(t){try{let{openUrl:n}=await e(async()=>{let{openUrl:e}=await import(`./opener-3iyAmm_Q.js`);return{openUrl:e}},__vite__mapDeps([0,1,2,3]));await n(t);return}catch{}window.open(t,`_blank`,`noopener,noreferrer`)}var n=`https://github.com/YuiNijika/MusicStorm`;export{t as n,n as t};
